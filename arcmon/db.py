@@ -89,6 +89,14 @@ CREATE TABLE IF NOT EXISTS events (
     detail TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts);
+-- listing pages collected per region/market; items from a source added later join the baseline quietly
+CREATE TABLE IF NOT EXISTS sources (
+    region TEXT NOT NULL,
+    market TEXT NOT NULL,
+    source TEXT NOT NULL,
+    first_run INTEGER,
+    PRIMARY KEY (region, market, source)
+);
 """
 
 

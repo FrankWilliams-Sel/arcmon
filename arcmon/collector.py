@@ -44,7 +44,11 @@ BASE_REGION = "ca"  # dashboard default and price-index baseline (= 100)
 for _r in REGIONS.values():
     _r["markets"] = MARKETS if _r["kind"] == "arc" else ["mainline"]
 
-GENDERS = ["mens", "womens"]
+# Listing pages collected on the arcteryx.com platform, with the gender each implies. Full-price Veilance
+# products only appear on their own pages (not under mens / womens); on Outlet they show up in both.
+LISTINGS = [("mens", "mens"), ("womens", "womens"), ("mens/veilance", "mens"), ("womens/veilance", "womens")]
+CORE_LISTINGS = {"mens", "womens"}   # must succeed; the others are best-effort
+LEGACY_SOURCES = {"arc": {"mens", "womens"}, "shopify": {"shopify"}}  # what databases from before source tracking used
 PAGE = 100
 PAUSE = 0.8  # seconds between requests
 
@@ -132,18 +136,25 @@ def _arc_image(p):
 
 
 def collect_arc(region, market, known_cats):
-    """Return ({pid: product}, complete) for one region/market on the arcteryx.com platform.
+    """Return ({pid: product}, complete, sources) for one region/market on the arcteryx.com platform.
     Category tags are fetched (one filtered request per category) only when many items are untagged."""
     cfg = REGIONS[region]
     host, country = HOSTS[market], cfg["country"]
-    products, complete, facets = {}, True, {}
-    for gender in GENDERS:
-        items, total, first = fetch_all(host, country, gender)
-        log(f"{region}/{market}/{gender}: {len(items)}/{total}")
+    products, complete, facets, sources = {}, True, {}, set()
+    for slug, gender in LISTINGS:
+        try:
+            items, total, first = fetch_all(host, country, slug)
+        except Exception as e:
+            if slug in CORE_LISTINGS:
+                raise
+            log(f"  {region}/{market}/{slug} skipped: {e}")
+            continue
+        sources.add(slug)
+        log(f"{region}/{market}/{slug}: {len(items)}/{total}")
         if len(items) < total * 0.9:
             complete = False
-        facets[gender] = next((f["items"] for f in (first or {}).get("filterBar", {}).get("filterFacets", [])
-                               if f.get("id") == "categories"), [])
+        facets[slug] = next((f["items"] for f in (first or {}).get("filterBar", {}).get("filterFacets", [])
+                             if f.get("id") == "categories"), [])
         for p in items:
             pr = p.get("priceRange") or {}
             reg = pr.get("regularPrice")
@@ -165,22 +176,26 @@ def collect_arc(region, market, known_cats):
                     "price_min": pr.get("minDiscountPrice") if pr.get("minDiscountPrice") is not None else reg,
                     "price_max": pr.get("maxDiscountPrice") if pr.get("maxDiscountPrice") is not None else reg,
                     "colours": len(p.get("colourOptions") or []),
+                    "_src": set(),
                 }
             rec["genders"].add(gender)
+            rec["_src"].add(slug)
+            if "veilance" in slug:
+                rec["collection"] = "veilance"
     untagged = [pid for pid, p in products.items() if not p["categories"]]
     if len(untagged) > max(5, 0.1 * len(products)):
         log(f"  tagging categories for {region}/{market} ({len(untagged)} untagged)")
-        for gender in GENDERS:
-            for c in facets.get(gender, []):
+        for slug in facets:
+            for c in facets[slug]:
                 try:
-                    c_items, _, _ = fetch_all(host, country, gender, {"categories": [c["id"]]})
+                    c_items, _, _ = fetch_all(host, country, slug, {"categories": [c["id"]]})
                 except Exception as e:  # best-effort
                     log(f"  category {c['id']} failed: {e}")
                     continue
                 for p in c_items:
                     if p["id"] in products:
                         products[p["id"]]["categories"].add(c.get("label") or c["id"])
-    return products, complete
+    return products, complete, sources
 
 
 # ---------------------------------------------------------------- Shopify regions (AU, JP)
@@ -294,7 +309,7 @@ def collect_shopify(region, known_cats, known_names):
             rec["sizes"] = json.dumps({"c": st["c"], "s": st["s"], "k": keys, "v": [[a, b, c] for (a, b), c in st["v"].items()],
                                        "cp": [st["cp"].get(c) for c in st["c"]]}, ensure_ascii=False, separators=(",", ":"))
     log(f"{region}/mainline: {len(products)} models from {raw} shopify products")
-    return products, raw > 0
+    return products, raw > 0, {"shopify"}
 
 
 # ---------------------------------------------------------------- size stock (arcteryx.com product pages)
@@ -393,8 +408,11 @@ def _pct(regular, price):
     return round((1 - price / regular) * 100, 1)
 
 
-def record_market(conn, run_id, ts, region, market, products, complete):
+def record_market(conn, run_id, ts, region, market, products, complete, quiet=frozenset()):
+    """Store one region/market snapshot and derive events. `quiet` = models from a listing source collected for the
+    first time: they existed before we looked, so they join the baseline instead of showing up as new arrivals."""
     cur = conn.cursor()
+    base_run = cur.execute("SELECT MIN(run_id) FROM run_stats WHERE region = ? AND market = ?", (region, market)).fetchone()[0]
     prev = cur.execute(
         "SELECT rs.run_id, rs.avg_discount FROM run_stats rs JOIN runs r ON r.id = rs.run_id "
         "WHERE rs.region = ? AND rs.market = ? AND r.status = 'ok' AND rs.run_id < ? ORDER BY rs.run_id DESC LIMIT 1",
@@ -413,7 +431,8 @@ def record_market(conn, run_id, ts, region, market, products, complete):
         old = prev_snap.get(pid)
         if prev is not None:
             if pid not in known:
-                events.append((pid, "new", None, p["price_min"], p["name"]))
+                if pid not in quiet:
+                    events.append((pid, "new", None, p["price_min"], p["name"]))
             elif old is None:
                 events.append((pid, "back", None, p["price_min"], p["name"]))
             elif old["price_min"] is not None and p["price_min"] is not None:
@@ -440,7 +459,8 @@ def record_market(conn, run_id, ts, region, market, products, complete):
                    sizes=COALESCE(excluded.sizes, products.sizes), sizes_at=COALESCE(excluded.sizes_at, products.sizes_at)""",
             (region, market, pid, p["name"], p["slug"], p["url"], ",".join(sorted(p["genders"])),
              ",".join(sorted(p["categories"])), p["collection"], p["image"], p["short_desc"], p["site_new"],
-             p["currency"], p["regular_price"], p["price_min"], p["price_max"], p["colours"], run_id, ts, run_id, ts,
+             p["currency"], p["regular_price"], p["price_min"], p["price_max"], p["colours"],
+             base_run if (pid in quiet and pid not in known and base_run) else run_id, ts, run_id, ts,
              p.get("sizes"), ts if p.get("sizes") else None),
         )
         # snapshots are change points: first sighting, return after a gap, or any price change
@@ -519,9 +539,9 @@ def run_once(regions=None, markets=None, conn=None, sizes=True, force_sizes=Fals
                     continue
                 try:
                     if cfg["kind"] == "arc":
-                        products, complete = collect_arc(region, m, known_cats)
+                        products, complete, sources = collect_arc(region, m, known_cats)
                     else:
-                        products, complete = collect_shopify(region, known_cats, known_names)
+                        products, complete, sources = collect_shopify(region, known_cats, known_names)
                 except Exception as e:
                     notes.append(f"{region}/{m}: {e}")
                     log(f"{region}/{m} failed: {e}")
@@ -531,7 +551,16 @@ def run_once(regions=None, markets=None, conn=None, sizes=True, force_sizes=Fals
                         known_cats.setdefault(pid, set()).update(p["categories"])
                     if region != "jp":
                         known_names.setdefault(pid, p["name"])
-                res = record_market(conn, run_id, ts, region, m, products, complete)
+                known_src = {r[0] for r in conn.execute("SELECT source FROM sources WHERE region=? AND market=?", (region, m))}
+                has_history = conn.execute("SELECT 1 FROM run_stats WHERE region=? AND market=? LIMIT 1", (region, m)).fetchone()
+                if has_history and not known_src:
+                    known_src = LEGACY_SOURCES[cfg["kind"]]
+                new_src = (sources - known_src) if has_history else set()
+                quiet = {pid for pid, p in products.items() if p.get("_src") and p["_src"] <= new_src}
+                if quiet:
+                    log(f"  {region}/{m}: {len(quiet)} models from new listing source(s) {sorted(new_src)} join the baseline")
+                res = record_market(conn, run_id, ts, region, m, products, complete, quiet)
+                conn.executemany("INSERT OR IGNORE INTO sources VALUES (?,?,?,?)", [(region, m, src, run_id) for src in sources])
                 conn.commit()
                 changed = res.pop("changed")
                 summary[f"{region}/{m}"] = res

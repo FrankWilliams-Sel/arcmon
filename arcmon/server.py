@@ -52,6 +52,10 @@ def overview(conn, region):
         latest[s["market"]] = s
     week = {r["type"]: r["n"] for r in conn.execute(
         "SELECT type, COUNT(*) n FROM events WHERE ts >= ? AND region=? GROUP BY type", (_since(7), region))}
+    week_m = {}  # same, split by channel (Outlet / full-price), for the per-section KPIs
+    for r in conn.execute("SELECT market, type, COUNT(*) n FROM events WHERE ts >= ? AND region=? GROUP BY market, type",
+                          (_since(7), region)):
+        week_m.setdefault(r["market"], {})[r["type"]] = r["n"]
     # latest stats per region/market (for the cross-region summary)
     summary = _rows(conn, """SELECT rs.* FROM run_stats rs JOIN runs r ON r.id = rs.run_id
                              WHERE r.status='ok' AND rs.run_id = (SELECT MAX(run_id) FROM run_stats x
@@ -63,7 +67,7 @@ def overview(conn, region):
                           "ORDER BY id DESC LIMIT 1", (r["region"], r["market"])).fetchone()
         if ev and ev["type"] == "sale_start" and ev["ts"] >= _since(14):
             active_sales.append(dict(ev))
-    return {"latest": latest, "series": series, "week": week, "summary": summary, "active_sales": active_sales}
+    return {"latest": latest, "series": series, "week": week, "week_m": week_m, "summary": summary, "active_sales": active_sales}
 
 
 NA_REGIONS = ("ca", "us")

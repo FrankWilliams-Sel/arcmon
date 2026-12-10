@@ -36,6 +36,7 @@
 
   <!-- ===================== products view ===================== -->
   <div id="viewRegion">
+    <section class="sections" id="sections"></section>
     <section class="kpis" id="kpis"></section>
     <section class="card strip">
       <div class="panel-h">
@@ -51,7 +52,8 @@
     <section class="card" id="prodCard">
       <div class="ptools">
         <div class="panel-h">
-          <div class="seg" id="tabs"></div>
+          <h3 id="prodTitle"></h3>
+          <div class="seg" id="subSeg" hidden></div>
           <div class="spacer"></div>
           <button class="btn ghost" id="clearFilters" data-i18n="clearFilters" hidden></button>
           <span class="count" id="prodCount"></span>
@@ -62,12 +64,14 @@
           <button class="sizebtn" data-sizepick><span class="val"></span><span class="caret">▼</span></button>
           <select class="sel" id="minDisc"></select>
           <select class="sel" id="sort"></select>
+          <button class="toggle" id="onlyVeil">Veilance</button>
           <button class="toggle" id="onlyLow" data-i18n="onlyLow"></button>
           <button class="toggle" id="onlyNew" data-i18n="onlyNew"></button>
         </div>
         <div class="cats" id="cats"></div>
       </div>
       <div class="cap size-note" data-i18n="sizeNote" hidden></div>
+      <div class="otherhit" id="otherHit" hidden></div>
       <div id="list"></div>
       <div id="sentinel"></div>
       <div class="more"><button class="btn" id="moreBtn" hidden></button></div>
@@ -79,6 +83,7 @@
     <section class="card" style="margin-bottom:14px">
       <div class="panel-h" style="margin-bottom:14px">
         <div class="seg" id="rangeSeg"></div>
+        <div class="seg" id="tChSeg"></div>
         <div class="ctrl" id="customRange" hidden><input class="inp" type="date" id="rFrom"><span class="lbl" data-i18n="rangeTo"></span><input class="inp" type="date" id="rTo"></div>
         <div class="spacer"></div>
         <span class="count" id="rangeNote"></span>
@@ -89,19 +94,19 @@
       <div class="card chart">
         <h3 data-i18n="chartDisc"></h3>
         <div class="cap" data-i18n="chartDiscCap"></div>
-        <div class="legend"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div>
+        <div class="legend"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span class="lg-main"><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div>
         <svg id="chartDisc" role="img"></svg>
       </div>
       <div class="card chart">
         <h3 data-i18n="chartCount"></h3>
         <div class="cap" data-i18n="chartCountCap"></div>
-        <div class="legend"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div>
+        <div class="legend"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span class="lg-main"><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div>
         <svg id="chartCount" role="img"></svg>
       </div>
     </section>
     <section class="card chart" style="margin-bottom:14px">
       <div class="panel-h" style="margin-bottom:4px"><h3 data-i18n="actTitle"></h3><div class="seg" id="actType"></div><div class="spacer"></div>
-        <div class="legend" style="margin:0"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div></div>
+        <div class="legend" style="margin:0"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span class="lg-main"><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div></div>
       <div class="cap" id="actCap"></div>
       <svg id="chartAct" role="img" style="height:180px"></svg>
     </section>

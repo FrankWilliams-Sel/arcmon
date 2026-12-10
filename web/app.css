@@ -295,7 +295,7 @@ table.sizegrid td.mine { background: var(--surface-2); }
   .controls { position: static; gap: 8px; padding: 8px 0; }
   .controls #views { width: 100%; }
   .controls #views button { flex: 1; }
-  #fxNote { display: none; }
+  #fxNote { flex-basis: 100%; font-size: 11.5px; margin-top: -2px; }   /* rate + its date on its own line */
   .charts { grid-template-columns: 1fr; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .kpi { padding: 10px 12px; } .kpi .value { font-size: 22px; }

@@ -2,7 +2,7 @@
 
 监控始祖鸟 **Outlet** 和 **主线** 在 **11 个区域** 的价格、折扣、上新和促销，并按汇率折算做**跨区比价**。纯 Python 标准库，无需安装依赖。
 
-**在线看板：** https://frankwilliams-sel.github.io/arcmon/ （GitHub Actions 每 6 小时自动更新）
+**在线看板：** https://frankwilliams-sel.github.io/arcmon/ （每 6 小时自动更新，不依赖这台 Mac）
 
 > 非官方个人项目，与 Arc'teryx / Amer Sports 无任何关联。数据来自官网公开页面，仅供个人参考，价格以官网为准。
 
@@ -11,7 +11,7 @@
 | 美国、加拿大、英国、欧元区（德国站代表，各欧元国价格相同）、瑞士、瑞典、挪威、丹麦、波兰 | USD/CAD/GBP/EUR/CHF/SEK/NOK/DKK/PLN | ✓ | ✓ | arcteryx.com / outlet.arcteryx.com 列表接口 |
 | 澳大利亚、日本 | AUD / JPY | –（无官方 Outlet 网店） | ✓ | 代理商 Shopify 店（SKU 前 10 位就是全球统一型号 ID，可跨区对齐） |
 
-不支持：**中国**（官网只是跳转到天猫/小程序的空壳）、**韩国**（独立定制站点）。汇率：欧洲央行参考汇率（frankfurter.app），每次采集记录一次。
+不支持：**中国**（官网只是跳转到天猫/小程序的空壳）、**韩国**（独立定制站点）。汇率：欧洲央行每日参考汇率（frankfurter.dev），每次采集更新一次，看板顶部会显示所用汇率的日期。
 
 ## 用法
 
@@ -39,14 +39,42 @@ python3 -m arcmon serve --every 6
 
 ## 云端运行（GitHub Actions + Pages）
 
-代码合并到 main 时会自动重新发布；另外 `.github/workflows/collect.yml` 每 6 小时（UTC 00:17 / 06:17 / 12:17 / 18:17，即北京时间 08:17 / 14:17 / 20:17 / 02:17）在 GitHub 上采集一次，不依赖这台 Mac：
+代码合并到 main 时会自动重新发布。定时采集每 6 小时一次（UTC 00:17 / 06:17 / 12:17 / 18:17，即多伦多冬令时 19:17 / 01:17 / 07:17 / 13:17），在 GitHub 上运行，不依赖这台 Mac。
+
+GitHub 自带的定时（cron）在这个仓库上一次都没触发过，所以改由外部定时器 [cron-job.org](https://cron-job.org) 调用 GitHub 接口来启动 `.github/workflows/collect.yml`（设置方法见下文），GitHub 自带的定时保留作备用。两者启动后都会先检查：距上次采集不到 5 小时就直接跳过，所以不会重复采集。每次采集：
 
 1. 从 `data` 分支取回数据库（第一次运行用 `seed/arcmon.db` 起步，保留已有历史）；
 2. 采集全部区域；
 3. 把数据库强推回 `data` 分支（只保留最新一份，仓库不会越来越大），同时存一份 14 天的备份到 Actions 构件；
 4. 导出静态看板（`python3 -m arcmon export`），发布到 GitHub Pages。
 
-在仓库 Actions 页的 collect → Run workflow 可以随时手动采一次；看板上的「在 GitHub 手动采集」按钮会直接带你过去。
+在仓库 Actions 页的 collect → Run workflow 可以随时手动采一次（不用勾选 timer，手动运行总会采集）；看板上的「在 GitHub 手动采集」按钮会直接带你过去。
+
+### 外部定时器设置（cron-job.org）
+
+**1. 生成 GitHub 令牌**（只能运行这个仓库的工作流，别的都做不了）
+
+1. 打开 https://github.com/settings/personal-access-tokens/new （Fine-grained token）。
+2. Token name 填 `arcmon-timer`；Expiration 选你能接受的最长期限（到期后定时器会失败，需要重新生成并替换）。
+3. Repository access 选 **Only select repositories**，再选 `FrankWilliams-Sel/arcmon`。
+4. Permissions → Repository permissions → **Actions** 选 **Read and write**，其他保持 No access。
+5. 点 Generate token，复制以 `github_pat_` 开头的令牌（只显示一次）。
+
+**2. 在 cron-job.org 建一个定时任务**（免费，注册：https://console.cron-job.org/signup ）
+
+| 设置 | 填写 |
+|---|---|
+| URL | `https://api.github.com/repos/FrankWilliams-Sel/arcmon/actions/workflows/collect.yml/dispatches` |
+| 执行时间 | 自定义（Custom）：每天；小时选 0、6、12、18；分钟选 17 |
+| 时区 | UTC |
+| 请求方法 | POST |
+| 请求头（4 个） | `Authorization` = `Bearer 你的令牌`<br>`Accept` = `application/vnd.github+json`<br>`X-GitHub-Api-Version` = `2022-11-28`<br>`Content-Type` = `application/json` |
+| 请求体 | `{"ref":"main","inputs":{"timer":"true"}}` |
+| 失败通知 | 建议打开（失败时发邮件） |
+
+保存后手动执行一次：GitHub 返回 **204** 就是成功，仓库 Actions 页会出现一条 `collect · timer`。如果距上次采集不到 5 小时，这条运行只做检查就结束，属于正常。
+
+常见错误：**401** 令牌填错或已过期；**403** 令牌没有 Actions 写权限，或没选这个仓库；**404** 网址写错；**422** 请求体格式不对（注意 `timer` 要和工作流里的输入名一致）。
 
 本地查看云端数据：从 `data` 分支下载 `arcmon.db` 放到 `data/` 目录，再运行 `python3 -m arcmon serve`。
 
@@ -93,6 +121,7 @@ python3 -m arcmon serve --every 6
 
 ## 限制
 
+- 定时采集依赖免费的 cron-job.org 和上面的 GitHub 令牌；令牌到期后要重新生成并在 cron-job.org 里替换。GitHub 自带的定时作为备用，但不保证会触发。
 - 第一次采集是**基线**，之后才会有上新/降价等动态；趋势需要定时采集慢慢积累，没有历史数据可回填。
 - 跨区比较按当前汇率折算，不含运费、关税和退税。美国、加拿大标价不含销售税，其他区域含增值税/消费税；「按去税价比较」按各区标准税率估算（英 20%、德 19%、瑞士 8.1%、北欧 25%、波兰 23%、澳 10%、日 10%）。
 - 很多海外站只配送本区地址，比价结果不代表能直接下单。

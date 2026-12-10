@@ -1,4 +1,5 @@
 """SQLite storage for the Arc'teryx price monitor (multi-region)."""
+import json
 import os
 import sqlite3
 
@@ -97,7 +98,44 @@ CREATE TABLE IF NOT EXISTS sources (
     first_run INTEGER,
     PRIMARY KEY (region, market, source)
 );
+-- collection health problems found after a run (shown on the dashboard, sent to Telegram)
+CREATE TABLE IF NOT EXISTS anomalies (
+    run_id INTEGER NOT NULL,
+    region TEXT,
+    market TEXT,
+    kind TEXT NOT NULL,          -- drop | failed | sizes | fx
+    detail TEXT                  -- JSON
+);
+CREATE INDEX IF NOT EXISTS idx_anomalies_run ON anomalies (run_id);
+-- models the owner follows (Telegram commands or alerts.json): alerts, and size stock tracked in every channel
+CREATE TABLE IF NOT EXISTS watch (
+    pid TEXT PRIMARY KEY,
+    added_at TEXT,
+    source TEXT                  -- telegram | config
+);
+-- in-stock size picks per followed model and channel at the last alert, to spot sizes coming back
+CREATE TABLE IF NOT EXISTS watch_state (
+    pid TEXT NOT NULL,
+    region TEXT NOT NULL,
+    market TEXT NOT NULL,
+    picks TEXT,                  -- JSON list of "group:value" size picks in stock
+    PRIMARY KEY (pid, region, market)
+);
+-- small settings store for the notifier: Telegram update offset, last alerted run, sizes, minimum discount
+CREATE TABLE IF NOT EXISTS kv (
+    k TEXT PRIMARY KEY,
+    v TEXT
+);
 """
+
+
+def kv_get(conn, key, default=None):
+    row = conn.execute("SELECT v FROM kv WHERE k = ?", (key,)).fetchone()
+    return json.loads(row[0]) if row else default
+
+
+def kv_set(conn, key, value):
+    conn.execute("INSERT OR REPLACE INTO kv VALUES (?, ?)", (key, json.dumps(value, ensure_ascii=False)))
 
 
 def _migrate_single_region(conn):

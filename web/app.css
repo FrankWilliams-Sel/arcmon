@@ -105,6 +105,12 @@ h2, h3, h4, p, figure { margin: 0; }
   background: color-mix(in srgb, var(--critical) 9%, var(--bg)); }
 .banner.show { display: flex; }
 .banner .bdg { flex: none; padding: 1px 7px; border-radius: 6px; background: var(--critical); color: #fff; font-family: var(--num); font-weight: 700; }
+.banner.warn { background: var(--surface-2); color: var(--text-primary); }   /* collection health: neutral, so it never reads as a deal */
+.banner.warn .bdg { min-width: 22px; text-align: center; background: var(--text-primary); color: var(--bg); }
+.toast { position: fixed; left: 50%; bottom: 28px; z-index: 80; max-width: min(520px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 12px;
+  background: var(--text-primary); color: var(--bg); font-size: var(--fs-14); box-shadow: var(--shadow-pop); pointer-events: none;
+  opacity: 0; transform: translate(-50%, 8px); transition: opacity .2s, transform .2s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }   /* answers your action: what just changed */
 .note { display: none; margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: var(--surface-2); color: var(--text-secondary); font-size: var(--fs-14); }
 .note.show { display: block; }
 
@@ -265,6 +271,14 @@ select.sel { appearance: none; -webkit-appearance: none; padding-right: 30px; cu
 .prod .ext, .extl { width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center; border-radius: 8px; color: var(--text-tertiary); vertical-align: middle; }
 .prod .ext:hover, .extl:hover { background: var(--surface-2); color: var(--text-primary); }
 .prod .ext svg, .extl svg { width: 13px; height: 13px; }
+/* follow (star): sits on the photo tile, which is light in both themes */
+.prod .star { position: absolute; right: 10px; bottom: 10px; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  background: #ffffff; color: #000000; box-shadow: 0 1px 3px rgba(0, 0, 0, .14); cursor: pointer; }
+.prod .star svg { width: 18px; height: 18px; }
+.prod .star:not(.on) { color: #5a6067; }
+.prod .star:hover { color: #000000; }
+.prod .cat .chan { display: inline-flex; align-items: center; color: var(--text-primary); font-weight: 600; }
+.prod .cat .chan .dot { margin-right: 5px; }
 /* the one load moment: the first row of deals comes in once, one after another */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 .grid.reveal > .prod:nth-child(-n+12) { animation: rise .5s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--i, 0) * 45ms); }
@@ -336,6 +350,15 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(
 .dnav button:hover:not(:disabled), .dhead .x:hover { background: var(--surface-3); color: var(--text-primary); }
 .dnav button:disabled { opacity: .35; cursor: default; }
 .dnav svg, .dhead .x svg { width: 16px; height: 16px; }
+.dact { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.dbtn { height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--surface-2);
+  color: var(--text-secondary); font-size: var(--fs-14); cursor: pointer; white-space: nowrap; }
+.dbtn:hover { background: var(--surface-3); color: var(--text-primary); }
+.dbtn.on { background: var(--text-primary); color: var(--bg); font-weight: 600; }
+.dbtn svg { width: 16px; height: 16px; }
+.tgline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 14px; font-size: var(--fs-12); color: var(--text-tertiary); }
+.tgline > svg { width: 15px; height: 15px; color: var(--series-1); }
+.tgline .btn svg { width: 14px; height: 14px; }
 .dnav .pos { min-width: 64px; text-align: center; font-family: var(--num); font-weight: 600; font-size: var(--fs-14); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .dlg { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 1fr); gap: 32px; padding: 4px 28px 32px; }
 .dlg:focus { outline: none; }
@@ -444,6 +467,10 @@ footer.foot { display: grid; gap: 4px; margin-top: 48px; padding-top: 18px; bord
   .hero { position: static; display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: start; gap: 14px; }
   .hero .links { margin-top: 0; }
   .dname { font-size: var(--fs-30); }
+  .dbtn { width: 34px; padding: 0; justify-content: center; }
+  .dbtn span { display: none; }   /* icons only on a phone */
+  .prod .star { right: 8px; bottom: 8px; width: 32px; height: 32px; }
+  .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
   .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(3, 1fr); padding-bottom: env(safe-area-inset-bottom);
     background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: saturate(160%) blur(14px); backdrop-filter: saturate(160%) blur(14px); border-top: 1px solid var(--line); }
   .tabbar button { height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: none;
@@ -455,6 +482,6 @@ footer.foot { display: grid; gap: 4px; margin-top: 48px; padding-top: 18px; bord
   footer.foot { margin-top: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #loadbar, #loadbar.on, .sections::after { transition: none; }
+  #loadbar, #loadbar.on, .sections::after, .toast { transition: none; }
   .grid.reveal > .prod { animation: none; }
 }

@@ -2,7 +2,7 @@
 /* ============================== state & helpers ============================== */
 const $ = s => document.querySelector(s);
 const state = { meta: null, ov: null, products: [], events: [], cmp: null, changes: null, changesRegion: null, region: null, view: 'region',
-  cur: localStorage.cur || 'CAD', sizes: JSON.parse(localStorage.mySizes || '[]'), tab: 'outlet', autoTab: true,
+  cur: localStorage.cur || 'CAD', sizes: JSON.parse(localStorage.mySizes || '[]'), section: 'outlet', sub: 'all', tch: 'all', autoTab: true,
   gender: '', cat: '', sort: 'disc', feed: 'all', feedAll: false, shown: 60, cshown: 80,
   cgender: '', basis: 'best', idxBasis: 'r', range: localStorage.range || '30d', act: 'drop', logType: 'price', lsort: 'time', lshown: 100, dlg: null,
   dRange: 'all', minDisc: 0, order: [], orderIdx: -1 };
@@ -92,7 +92,8 @@ async function load() {
   const h = readHash(), saved = h.r || localStorage.region2;
   state.region = state.meta.regions.some(r => r.code === saved && r.has_data) ? saved : BASE();
   if (['region', 'trends', 'compare'].includes(h.v)) state.view = h.v;
-  if (h.t) { state.tab = h.t; state.autoTab = false; }
+  if (h.s) { state.section = h.s === 'full' ? 'full' : 'outlet'; state.autoTab = false; }
+  if (['all', 'sale', 'reg'].includes(h.sub)) state.sub = h.sub;
   if (h.rg && (DUR[h.rg] || ['all', 'custom'].includes(h.rg))) state.range = h.rg;
   state.changes = null;
   applyI18n();
@@ -104,10 +105,9 @@ async function loadRegion() {
   const PRI = { sale_start: 0, sale_end: 1, new_wave: 2, markdown: 3, drop: 4, new: 5, back: 6, raise: 7, gone: 8 };
   events.sort((a, b) => b.run_id - a.run_id || (PRI[a.type] ?? 9) - (PRI[b.type] ?? 9) || (a.market === 'outlet' ? -1 : 1));
   Object.assign(state, { ov, products, events });
-  if (state.autoTab) {
-    const act = products.filter(p => p.active);
-    state.tab = act.some(p => p.market === 'outlet') ? 'outlet' : act.some(p => p.market === 'mainline' && p.price_min < p.regular_price) ? 'mainline_sale' : 'mainline';
-    state.autoTab = false;
+  if (state.autoTab || (state.section === 'outlet' && !products.some(p => p.market === 'outlet'))) {
+    state.section = products.some(p => p.active && p.market === 'outlet') ? 'outlet' : 'full';
+    state.sub = 'all'; state.autoTab = false;
   }
   renderBanner();
   renderRegionView();
@@ -230,17 +230,21 @@ function renderBanner() {
   n.classList.toggle('show', runs <= 1 && state.view !== 'compare');
 }
 function renderKpis() {
-  const L = state.ov.latest, w = state.ov.week, o = L.outlet, m = L.mainline || {};
-  const tiles = [
-    o ? { label: t('kOutlet'), value: o.total, sub: t('kOutletSub', { d: Math.round(o.max_discount || 0) }), go: 'tab:outlet' } : { label: 'Outlet', value: '–', sub: t('kNoOutlet') },
-    o ? { label: t('kAvg'), value: Math.round(o.avg_discount) + '%', sub: t('kAvgSub'), go: 'tab:outlet' } : { label: t('kMainTotal'), value: m.total ?? '–', sub: '', go: 'tab:mainline' },
-    { label: t('kSale'), value: m.discounted ?? '–', sub: m.total ? t('kSaleSub', { n: m.total, d: Math.round(m.avg_discount || 0) }) : '', go: 'tab:mainline_sale' },
-    { label: t('kNew'), value: (w.new || 0) + (w.back || 0), sub: t('kNewSub', { a: w.new || 0, b: w.back || 0 }), go: 'log:new' },
-    { label: t('kDrop'), value: (w.drop || 0) + (w.markdown || 0), sub: t('kDropSub', { a: w.drop || 0, b: w.markdown || 0 }), go: 'log:drop' },
+  const mkt = secMarket(), s = state.ov.latest[mkt] || {}, w = (state.ov.week_m || {})[mkt] || {};
+  const tiles = state.section === 'outlet' ? [
+    { label: t('kOutlet'), value: s.total ?? '–', sub: t('kOutletSub', { d: Math.round(s.max_discount || 0) }) },
+    { label: t('kAvg'), value: s.total ? Math.round(s.avg_discount) + '%' : '–', sub: t('kAvgSub'), go: 'sort:disc' },
+    { label: t('kNewO'), value: (w.new || 0) + (w.back || 0), sub: t('kNewSub', { a: w.new || 0, b: w.back || 0 }), go: 'log:new' },
+    { label: t('kDropO'), value: w.drop || 0, sub: t('kDropOSub'), go: 'log:drop' },
+  ] : [
+    { label: t('kFull'), value: s.total ?? '–', sub: t('kFullSub', { n: s.discounted ?? 0 }), go: 'sub:all' },
+    { label: t('kFullSale'), value: s.discounted ?? '–', sub: s.discounted ? t('kFullSaleSub', { d: Math.round(s.avg_discount || 0) }) : '', go: 'sub:sale' },
+    { label: t('kMarkdown'), value: (w.markdown || 0) + (w.drop || 0), sub: t('kMarkdownSub', { a: w.markdown || 0, b: w.drop || 0 }), go: 'log:drop' },
+    { label: t('kNewF'), value: (w.new || 0) + (w.back || 0), sub: t('kNewSub', { a: w.new || 0, b: w.back || 0 }), go: 'log:new' },
   ];
-  if (mineActive() && o) {
-    const outl = state.products.filter(p => p.active && p.market === 'outlet');
-    tiles.splice(1, 0, { label: t('kMine'), value: outl.filter(p => hasMine(p.in_keys)).length, sub: t('kMineSub', { n: outl.length }), hl: true, go: 'tab:outlet' });
+  if (mineActive()) {  // only items with size data can be counted
+    const sized = sectionRows(state.section, state.section === 'full' ? 'sale' : 'all').filter(p => p.in_keys);
+    if (sized.length) tiles.splice(1, 0, { label: t(state.section === 'outlet' ? 'kMine' : 'kMineFull'), value: sized.filter(p => hasMine(p.in_keys)).length, sub: t('kMineSub2', { n: sized.length }), hl: true });
   }
   $('#kpis').innerHTML = kpiHTML(tiles);
 }
@@ -256,7 +260,7 @@ function feedMatch(e, f) {
 function renderFeed() {
   $('#feedChips').innerHTML = segHTML('f', state.feed, [['all', t('all')], ['new', t('fNew')], ['drop', t('fDrop')], ['sale', t('fSale')], ['gone', t('fGone')]]);
   $('#feedAll').classList.toggle('on', state.feedAll);
-  const list = state.events.filter(e => feedMatch(e, state.feed));
+  const list = state.events.filter(e => e.market === secMarket() && feedMatch(e, state.feed));
   $('#feedCount').textContent = t('feedN', { n: list.length });
   if (!list.length) { $('#feed').innerHTML = `<div class="empty">${!state.events.length ? t('feedEmpty') : t('feedNone')}</div>`; return; }
   $('#feed').innerHTML = list.slice(0, 40).map(e => {
@@ -274,37 +278,54 @@ function renderFeed() {
   }).join('');
 }
 
-/* ---------- product browser ---------- */
-function tabsFor() {
-  const has = R(state.region).markets.includes('outlet');
-  return [has && ['outlet', 'tabOutlet'], ['mainline_sale', 'tabSale'], ['mainline', 'tabMain'], has && ['pair', 'tabPair']].filter(Boolean);
+/* ---------- product browser: Outlet section vs full-price section ---------- */
+const SEC_MARKET = { outlet: 'outlet', full: 'mainline' };
+const secMarket = () => SEC_MARKET[state.section];
+const hasOutlet = () => R(state.region).markets.includes('outlet');
+function sectionRows(sec = state.section, sub = state.sub) {
+  return state.products.filter(p => p.active && p.market === SEC_MARKET[sec]
+    && (sec !== 'full' || sub === 'all' || (sub === 'sale') === (p.price_min < p.regular_price)));
 }
-const pairRows = () => state.products.filter(p => p.market === 'outlet' && p.active && p.other && p.other.active);
-function tabRows(tab) {
-  if (tab === 'pair') return pairRows();
-  return state.products.filter(p => p.active && p.market === (tab === 'outlet' ? 'outlet' : 'mainline') && (tab !== 'mainline_sale' || p.price_min < p.regular_price));
+function renderSections() {
+  const secs = hasOutlet() ? ['outlet', 'full'] : ['full'];
+  if (!secs.includes(state.section)) state.section = secs[0];
+  $('#sections').innerHTML = secs.map(sec => {
+    const n = sectionRows(sec, 'all').length, sale = sec === 'full' ? sectionRows('full', 'sale').length : 0;
+    const desc = sec === 'outlet' ? t('secOutletSub') : t(R(state.region).kind === 'arc' ? 'secFullSub' : 'secFullSubShop');
+    return `<button class="secbtn ${state.section === sec ? 'on' : ''}" data-sec="${sec}"><i class="dot" style="background:${SERIES[SEC_MARKET[sec]]}"></i>
+      <div><div class="sn">${t(sec === 'outlet' ? 'secOutlet' : 'secFull')}</div><div class="sd">${desc}</div></div>
+      <div class="sc">${n}<small>${sec === 'full' ? t('secFullSale', { n: sale }) : t('secItems')}</small></div></button>`;
+  }).join('') + (secs.length === 1 ? `<div class="secnote">${t('kNoOutlet')}</div>` : '');
 }
+const matchQuery = (p, q) => !q || [p.name, p.pid, p.collection, p.categories, catsText(p.categories)].some(x => (x || '').toLowerCase().includes(q));
 function renderList() {
-  const T = tabsFor(); if (!T.some(x => x[0] === state.tab)) state.tab = T[0][0];
-  $('#tabs').innerHTML = segHTML('t', state.tab, T.map(([k, l]) => [k, t(l), `<span class="n">${tabRows(k).length}</span>`]));
+  renderSections();
+  const full = state.section === 'full';
+  $('#prodTitle').textContent = t(full ? 'secFull' : 'secOutlet');
+  $('#subSeg').hidden = !full;
+  if (full) $('#subSeg').innerHTML = segHTML('sub', state.sub, [['all', t('subAll')], ['sale', t('subSale')], ['reg', t('subReg')]].map(([k, l]) => [k, l, `<span class="n">${sectionRows('full', k).length}</span>`]));
   $('#genderSeg').innerHTML = segHTML('g', state.gender, genderOpts());
-  const sorts = state.tab === 'pair' ? [['disc', 'sSave'], ['price', 'sPrice'], ['price_desc', 'sPriceD']] : [['disc', 'sDisc'], ['recent', 'sRecent'], ['newest', 'sNew'], ['price', 'sPrice'], ['price_desc', 'sPriceD']];
-  if (!sorts.some(s => s[0] === state.sort)) state.sort = 'disc';
+  const sorts = [['disc', 'sDisc'], ...(full ? [] : [['save', 'sSaveVsFull']]), ['recent', 'sRecent'], ['newest', 'sNew'], ['price', 'sPrice'], ['price_desc', 'sPriceD']];
+  if (!sorts.some(x => x[0] === state.sort)) state.sort = 'disc';
   $('#sort').innerHTML = sorts.map(([k, l]) => `<option value="${k}" ${state.sort === k ? 'selected' : ''}>${t(l)}</option>`).join('');
 
-  const q = $('#q').value.trim().toLowerCase(), mine = mineActive();
-  const low = $('#onlyLow').classList.contains('on'), nw = $('#onlyNew').classList.contains('on'), md = state.minDisc;
-  $('#clearFilters').hidden = !(q || state.gender || state.cat || low || nw || md);
-  const base = tabRows(state.tab).filter(p => (!q || (p.name || '').toLowerCase().includes(q) || p.pid.toLowerCase() === q)
-    && (!state.gender || (p.genders || '').split(',').includes(state.gender)) && (!low || atLow(p)) && (!nw || isNewItem(p))
-    && (!md || pct(p.regular_price, p.price_min) >= md) && (!mine || p.in_keys == null || hasMine(p.in_keys)));
+  const q = $('#q').value.trim().toLowerCase(), mine = mineActive(), md = state.minDisc;
+  const low = $('#onlyLow').classList.contains('on'), nw = $('#onlyNew').classList.contains('on'), veil = $('#onlyVeil').classList.contains('on');
+  $('#clearFilters').hidden = !(q || state.gender || state.cat || low || nw || md || veil);
+  const keep = p => matchQuery(p, q) && (!state.gender || (p.genders || '').split(',').includes(state.gender)) && (!low || atLow(p)) && (!nw || isNewItem(p))
+    && (!md || pct(p.regular_price, p.price_min) >= md) && (!veil || p.collection === 'veilance') && (!mine || p.in_keys == null || hasMine(p.in_keys));
+  const base = sectionRows().filter(keep);
+  // a search may also match items in the other section: say so instead of silently showing nothing
+  const other = full ? 'outlet' : 'full', otherN = q && hasOutlet() ? sectionRows(other, 'all').filter(keep).length : 0;
+  $('#otherHit').hidden = !otherN;
+  if (otherN) $('#otherHit').innerHTML = t('otherHit', { sec: t(other === 'outlet' ? 'secOutlet' : 'secFull'), n: otherN }) + `<button data-sec="${other}">${t('goThere')}</button>`;
   const counts = {}; base.forEach(p => (p.categories || '').split(',').filter(Boolean).forEach(c => { counts[c] = (counts[c] || 0) + 1; }));
   if (state.cat && !counts[state.cat]) counts[state.cat] = 0;
   $('#cats').innerHTML = `<button class="pill ${!state.cat ? 'on' : ''}" data-c="">${t('allCats')}<span class="n">${base.length}</span></button>`
     + Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([c, n]) => `<button class="pill ${state.cat === c ? 'on' : ''}" data-c="${esc(c)}">${esc(catName(c))}<span class="n">${n}</span></button>`).join('');
   const list = base.filter(p => !state.cat || (p.categories || '').split(',').includes(state.cat));
-  const ts = p => p.last_change ? +new Date(p.last_change.ts) : 0, save = p => p.other ? p.other.price_min - p.price_min : 0;
-  list.sort({ disc: state.tab === 'pair' ? (a, b) => save(b) - save(a) : (a, b) => pct(b.regular_price, b.price_min) - pct(a.regular_price, a.price_min),
+  const ts = p => p.last_change ? +new Date(p.last_change.ts) : 0, save = p => p.other && p.other.active ? p.other.price_min - p.price_min : -Infinity;
+  list.sort({ disc: (a, b) => pct(b.regular_price, b.price_min) - pct(a.regular_price, a.price_min), save: (a, b) => save(b) - save(a),
     price: (a, b) => a.price_min - b.price_min, price_desc: (a, b) => b.price_min - a.price_min,
     newest: (a, b) => (b.first_seen_at || '').localeCompare(a.first_seen_at || '') || (b.site_new - a.site_new), recent: (a, b) => ts(b) - ts(a) }[state.sort]);
   $('#prodCount').textContent = t('items', { n: list.length });
@@ -312,19 +333,7 @@ function renderList() {
     $('#list').innerHTML = `<div class="empty">${t('noMatch')}${$('#clearFilters').hidden ? '' : `<br><button class="btn" data-clear>${t('clearFilters')}</button>`}</div>`;
     $('#moreBtn').hidden = true; return;
   }
-  const shown = list.slice(0, state.shown);
-  if (state.tab === 'pair') {
-    const c = t('pairCols');
-    $('#list').innerHTML = `<div class="scroll"><table class="t"><thead><tr><th class="nm">${c[0]}</th><th>${c[1]}</th><th>${c[2]}</th><th>${c[3]}</th><th>${c[4]}</th></tr></thead><tbody>${shown.map(p => {
-      const sv = p.other.price_min - p.price_min;
-      return `<tr class="click" data-pid="${esc(p.pid)}" data-m="outlet" data-r="${state.region}"><td class="nm"><div class="pc">${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="">` : ''}<div>${esc(p.name)}</div></div></td>
-        <td>${money(p.regular_price, p.currency)}</td><td><b>${money(p.price_min, p.currency)}</b></td>
-        <td>${money(p.other.price_min, p.currency)}${p.other.price_min < p.other.regular_price ? `<span class="sub">${t('alsoSale')}</span>` : ''}</td>
-        <td>${sv > 0 ? `<b>${money(sv, p.currency)}</b>` : sv < 0 ? t('mainCheaper', { v: money(-sv, p.currency) }) : t('same')}</td></tr>`;
-    }).join('')}</tbody></table></div>`;
-  } else {
-    $('#list').innerHTML = `<div class="grid">${shown.map(card).join('')}</div>`;
-  }
+  $('#list').innerHTML = `<div class="grid">${list.slice(0, state.shown).map(card).join('')}</div>`;
   $('#moreBtn').hidden = list.length <= state.shown;
   $('#moreBtn').textContent = t('more', { n: list.length - state.shown });
 }
@@ -351,13 +360,13 @@ function miniSizes(p) {
   const items = p.in_sizes.map((l, i) => ({ l, mine: isMine(p.in_keys[i]), low: low.has(l) }));
   const shown = items.slice(0, max);
   items.slice(max).forEach(x => { if (x.mine) shown.push(x); });  // never hide a size you picked
-  return `<div class="minisz">${shown.map(x => `<span class="${x.mine ? 'mine' : ''}${x.low ? ' low' : ''}" title="${x.low ? t('dLowSt') : ''}">${esc(sizeLabel(x.l))}</span>`).join('')}${items.length > shown.length ? `<span class="more">+${items.length - shown.length}</span>` : ''}</div>`;
+  return `<div class="minisz">${shown.map(x => `<span class="${x.mine ? 'mine' : ''}${x.low ? ' low' : ''}" title="${x.low ? t('dLowSt') : ''}">${esc(sizeLabel(x.l))}</span>`).join('')}${items.length > shown.length ? `<span class="plus">+${items.length - shown.length}</span>` : ''}</div>`;
 }
 function card(p) {
   const d = pct(p.regular_price, p.price_min);
   return `<div class="prod" data-pid="${esc(p.pid)}" data-m="${p.market}" data-r="${state.region}">
     <div class="img">${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="${esc(p.name)}">` : ''}${d ? `<span class="off">−${d}%</span>` : ''}<div class="badges">${badges(p)}</div></div>
-    <div class="body"><div class="name">${esc(p.name)}</div><div class="cat">${esc(catsText(p.categories))}${p.genders ? ' · ' + esc(genderText(p.genders)) : ''}</div>
+    <div class="body"><div class="name">${esc(p.name)}</div><div class="cat">${p.collection === 'veilance' ? '<span class="tag veil">Veilance</span> ' : ''}${esc(catsText(p.categories))}${p.genders ? ' · ' + esc(genderText(p.genders)) : ''}</div>
     <div class="price"><span class="now">${money(p.price_min, p.currency)}${p.price_max > p.price_min ? '+' : ''}</span>${d ? `<span class="was">${money(p.regular_price, p.currency)}</span>` : ''}${showOrig(p.currency) ? `<span class="orig">${fmtIn(p.price_min, p.currency)}</span>` : ''}</div>
     ${miniSizes(p)}
     <div class="foot"><span>${p.other && p.other.active ? `${mk(p.other.market)} ${money(p.other.price_min, p.currency)}` : ''}</span>
@@ -513,20 +522,24 @@ function renderTrends() {
   $('#customRange').hidden = state.range !== 'custom';
   const ds = dataStart(); $('#rangeNote').textContent = ds ? t('rangeNote', { d: ymd(ds) }) : '';
   const [from, to] = rangeBounds();
-  const ev = state.changes.filter(e => { const x = +new Date(e.ts); return x >= from && x <= to; });
+  const ch = hasOutlet() ? state.tch : 'all';
+  $('#tChSeg').hidden = !hasOutlet();
+  $('#tChSeg').innerHTML = segHTML('tch', ch, [['all', t('chAll')], ['outlet', 'Outlet'], ['mainline', t('mainline')]]);
+  const ev = state.changes.filter(e => { const x = +new Date(e.ts); return x >= from && x <= to && (ch === 'all' || e.market === ch); });
   const cnt = (types, m) => ev.filter(e => types.includes(e.type) && (!m || e.market === m)).length;
   const drops = ev.filter(e => ['drop', 'markdown'].includes(e.type) && e.old_price);
   const pcts = drops.map(e => (e.old_price - e.new_price) / e.old_price * 100);
   $('#tKpis').innerHTML = kpiHTML([
-    { label: t('tDrops'), value: drops.length, sub: t('tDropsSub', { a: cnt(['drop', 'markdown'], 'outlet'), b: cnt(['drop', 'markdown'], 'mainline') }) },
+    { label: t('tDrops'), value: drops.length, sub: ch === 'all' ? t('tDropsSub', { a: cnt(['drop', 'markdown'], 'outlet'), b: cnt(['drop', 'markdown'], 'mainline') }) : '' },
     { label: t('tAvgDrop'), value: pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) + '%' : '–', sub: pcts.length ? t('tAvgDropSub', { d: Math.round(Math.max(...pcts)) }) : '' },
     { label: t('tNew'), value: cnt(['new', 'back']), sub: t('tNewSub', { a: cnt(['new']), b: cnt(['back']) }) },
     { label: t('tGone'), value: cnt(['gone']) },
     { label: t('tRaise'), value: cnt(['raise']) },
     { label: t('tSales'), value: cnt(['sale_start']), sub: t('tSalesSub') },
   ]);
-  const S = state.ov.series, mks = R(state.region).markets, opt = { x0: from, x1: to };
+  const S = state.ov.series, mks = R(state.region).markets.filter(m => ch === 'all' || m === ch), opt = { x0: from, x1: to };
   document.querySelectorAll('.lg-outlet').forEach(el => el.hidden = !mks.includes('outlet'));
+  document.querySelectorAll('.lg-main').forEach(el => el.hidden = !mks.includes('mainline'));
   lineChart($('#chartDisc'), mks.map(m => ({ name: mk(m), color: SERIES[m], points: S.filter(s => s.market === m).map(s => ({ x: +new Date(s.ts), y: s.avg_discount || 0 })) })), v => Math.round(v) + '%', opt);
   lineChart($('#chartCount'), mks.map(m => ({ name: mk(m), color: SERIES[m], points: S.filter(s => s.market === m).map(s => ({ x: +new Date(s.ts), y: s.discounted })) })), v => t('unit', { n: Math.round(v) }), { ...opt, integer: true });
   // activity
@@ -678,17 +691,28 @@ function renderMatrix() {
 }
 
 /* ============================== detail dialog ============================== */
-function sizeGrid(p, region) {
-  const sz = p && p.sz;
-  if (!sz || !sz.s.length) return p ? `<h4>${t('dSizes', { r: rname(region) })}</h4><div class="cap">${t('dNoSizes')}</div>` : '';
+function sizeChips(p, region) {
+  const sz = p.sz;
+  if (!sz || !sz.s.length) return `<div class="cap" style="margin:0">${t(p.market === 'mainline' && p.price_min >= p.regular_price ? 'noSizeFull' : 'dNoSizes')}</div>`;
   const st = {}; sz.v.forEach(([c, s, v]) => { st[c + ':' + s] = v; });
-  const sym = v => v === 2 ? `<span class="st2">${t('dIn')}</span>` : v === 1 ? `<span class="st1">${t('dLowSt')}</span>` : '<span class="st0">–</span>';
-  const note = (R(region).size_pool === 'eu' ? t('dSizesEU') + ' ' : '') + (p.sizes_at ? t('dUpdated', { ago: ago(p.sizes_at) }) : '');
-  const mineCol = sz.s.map((_, i) => isMine(sz.k ? sz.k[i] : sz.s[i]));
-  return `<h4>${t('dSizes', { r: rname(region) })}</h4><div class="cap">${note}</div>
-    <div class="scroll" style="max-height:none;margin:0;padding:0"><table class="t sizegrid"><thead><tr><th style="text-align:left">${t('dColour')}</th>${sz.s.map((l, i) => `<th class="${mineCol[i] ? 'mine' : ''}">${esc(sizeLabel(l))}</th>`).join('')}</tr></thead>
-    <tbody>${sz.c.map((c, ci) => `<tr><td style="text-align:left">${esc(c)}${sz.cp[ci] != null ? `<span class="sub">${money(sz.cp[ci], p.currency)}</span>` : ''}</td>${sz.s.map((_, si) => `<td class="${mineCol[si] ? 'mine' : ''}">${sym(st[ci + ':' + si] || 0)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const eu = R(region).size_pool === 'eu' ? `<div class="cap" style="margin:0 0 4px">${t('dSizesEU')}</div>` : '';
+  return eu + sz.c.map((c, ci) => `<div class="szc"><div class="szn">${esc(c)}${sz.cp[ci] != null ? `<span>${money(sz.cp[ci], p.currency)}</span>` : ''}</div><div class="szl">${
+    sz.s.map((l, si) => {
+      const v = st[ci + ':' + si] || 0, label = sizeLabel(l);
+      return `<span class="sz s${v}${isMine(sz.k ? sz.k[si] : l) ? ' mine' : ''}" title="${esc(label)} · ${t(v === 2 ? 'dIn' : v === 1 ? 'dLowSt' : 'szOut')}">${esc(label)}</span>`;
+    }).join('')}</div></div>`).join('');
 }
+function channelBlock(p, region) {
+  const d = pct(p.regular_price, p.price_min);
+  return `<div class="chblock">
+    <div class="chh"><i class="dot" style="background:${SERIES[p.market]}"></i><span class="chname">${p.market === 'outlet' ? 'Outlet' : t('secFull')}</span>
+      <span class="chprice">${money(p.price_min, p.currency)}${p.price_max > p.price_min ? '+' : ''}</span>
+      ${d ? `<span class="was">${money(p.regular_price, p.currency)}</span><span class="tag">−${d}%</span>` : `<span class="tag">${t('atFull')}</span>`}
+      ${p.url ? `<a class="btn" href="${esc(p.url)}" target="_blank" rel="noopener">${t('open')}</a>` : ''}</div>
+    <div class="chmeta">${t('dLow')} ${money(p.lowest, p.currency)}${showOrig(p.currency) ? ` · ${fmtIn(p.price_min, p.currency)}` : ''}${p.sz && p.sizes_at ? ' · ' + t('dUpdated', { ago: ago(p.sizes_at) }) : ''}</div>
+    ${sizeChips(p, region)}</div>`;
+}
+const sizeKey = () => `<div class="szkey"><span><span class="sz s2">M</span> ${t('dIn')}</span><span><span class="sz s1">M</span> ${t('dLowSt')}</span><span><span class="sz s0">M</span> ${t('szOut')}</span>${mineActive() ? `<span><span class="sz s2 mine">M</span> ${t('szKeyMine')}</span>` : ''}</div>`;
 function renderDetailChart() {
   const c = state.dlg; if (!c || !$('#chartHist')) return;
   document.querySelectorAll('#dRangeSeg button').forEach(b => b.classList.toggle('on', b.dataset.dr === state.dRange));
@@ -700,44 +724,46 @@ async function openDetail(pid, market, region) {
   region = region || state.region;
   const hist = await api('history', pid);
   const item = (state.cmp || []).find(x => x.pid === pid);
-  const p = region === state.region ? (state.products.find(x => x.pid === pid && x.market === market) || state.products.find(x => x.pid === pid)) : null;
-  const name = p?.name || item?.name || pid, image = p?.image || item?.image;
-  const rCur = R(region).currency;
+  const here = region === state.region ? state.products.filter(x => x.pid === pid).sort((a, b) => (a.market === 'outlet' ? -1 : 1)) : [];
+  const p0 = here.find(x => x.market === market) || here[0];
+  const name = p0?.name || item?.name || pid, image = p0?.image || item?.image;
+  const rCur = R(region).currency, to = toCur(), base = BASE();
   const evs = (state.changesRegion === region && state.changes ? state.changes : state.events).filter(e => e.pid === pid && e.region === region).slice(0, 10);
   const latest = {};
   hist.forEach(h => { (latest[h.region] = latest[h.region] || {})[h.market] = h; });
-  const to = toCur(), base = BASE();
-  const order = [base, ...state.meta.regions.map(r => r.code).filter(c => c !== base)];
-  const regRows = order.filter(c => latest[c]).map(code => {
+  const regionOrder = [base, ...state.meta.regions.map(r => r.code).filter(c => c !== base)];
+  const regRows = regionOrder.filter(c => latest[c]).map(code => {
     const r = R(code), L = latest[code], e = item?.p?.[code] || {};
-    const szTxt = (labels, keys) => labels == null ? '' : `<span class="sub">${labels.length ? t('inStock', { s: labels.map((l, i) => keys && isMine(keys[i]) ? `<b>${esc(sizeLabel(l))}</b>` : esc(sizeLabel(l))).join(' ') }) : t('soldOut')}</span>`;
-    const cell = (h, ch) => h && ch ? `${fmtIn(h.price_min, r.currency)}${h.price_min < h.regular_price ? ` <span class="tag">−${pct(h.regular_price, h.price_min)}%</span>` : ''}<span class="sub">≈ ${fmtIn(conv(h.price_min, r.currency, to), to)}${ch[2] ? ` · <a href="${esc(ch[2])}" target="_blank" rel="noopener">${t('open')}</a>` : ''}</span>${szTxt(ch[3], ch[4])}` : '–';
+    const cell = (h, ch) => {
+      if (!h || !ch) return '<span class="na">–</span>';
+      const labels = ch[3], keys = ch[4];
+      const sz = labels == null ? '' : !labels.length ? t('soldOut') : mineActive() ? (hasMine(keys) ? '✓ ' + t('mine') : '✗ ' + t('notMine')) : t('nSizes', { n: labels.length });
+      return `<div class="rp"><b>${fmtIn(h.price_min, r.currency)}</b>${h.price_min < h.regular_price ? ` <span class="tag">−${pct(h.regular_price, h.price_min)}%</span>` : ''}</div>
+        <span class="sub">≈ ${fmtIn(conv(h.price_min, r.currency, to), to)}${ch[2] ? ` · <a href="${esc(ch[2])}" target="_blank" rel="noopener">↗</a>` : ''}</span>
+        ${sz ? `<span class="sub" title="${esc(labels.map(sizeLabel).join(' '))}">${sz}</span>` : ''}`;
+    };
     const reg = (L.mainline || L.outlet).regular_price;
     return `<tr><td>${r.flag || ''} ${esc(rname(code))}${code === base ? ` <span class="tag">${t('baseTag')}</span>` : ''}</td><td>${fmtIn(reg, r.currency)}</td><td>${cell(L.outlet, e.o)}</td><td>${cell(L.mainline, e.m)}</td></tr>`;
   }).join('');
-  const links = item?.p?.[region] ? [['o', 'outlet'], ['m', 'mainline']].filter(([k]) => item.p[region][k]).map(([k, m]) => `<a class="btn" href="${esc(item.p[region][k][2])}" target="_blank" rel="noopener">${t('openOn', { r: rname(region), m: mk(m) })}</a>`).join('') : '';
+  const links = !here.length && item?.p?.[region] ? [['o', 'outlet'], ['m', 'mainline']].filter(([k]) => item.p[region][k]).map(([k, m]) => `<a class="btn" href="${esc(item.p[region][k][2])}" target="_blank" rel="noopener">${t('openOn', { r: rname(region), m: mk(m) })}</a>`).join('') : '';
   const c = t('dRegionCols');
   state.dlg = { hist, region, cur: rCur };
   const dlg = $('#dlg');
   const nav = state.order, oi = state.orderIdx, pos = oi >= 0 && nav.length > 1;
+  const cats = catsText(p0?.categories || item?.categories), coll = (p0?.collection || '') === 'veilance';
   dlg.innerHTML = `<div class="dnav">${pos ? `<button data-nav="-1" ${oi === 0 ? 'disabled' : ''} title="${t('prev')} (←)">‹</button><span class="pos">${t('ofN', { i: oi + 1, n: nav.length })}</span><button data-nav="1" ${oi === nav.length - 1 ? 'disabled' : ''} title="${t('next')} (→)">›</button>` : ''}<button class="x" aria-label="close">×</button></div><div class="dlg">
     <div class="hero">${image ? `<img src="${esc(image.replace('w=240', 'w=480').replace('width=240', 'width=480'))}" alt="">` : ''}<div class="links">${links}</div></div>
     <div><h2>${esc(name)}</h2>
-      <div style="color:var(--text-secondary);font-size:13px">${esc(p?.short_desc || '')}</div>
-      <div style="color:var(--text-tertiary);font-size:12px">${esc(catsText(p?.categories || item?.categories))} · ${esc(genderText(p?.genders || item?.genders))} · ${esc(pid)}</div>
-      ${p ? `<div class="facts">
-        <div><span>${t('dNow', { r: rname(region), m: mk(p.market) })}</span><b>${money(p.price_min, p.currency)}${p.price_max > p.price_min ? ' – ' + money(p.price_max, p.currency) : ''}</b></div>
-        <div><span>${t('dReg')}</span><b>${money(p.regular_price, p.currency)}${pct(p.regular_price, p.price_min) ? ` · −${pct(p.regular_price, p.price_min)}%` : ''}</b></div>
-        <div><span>${t('dLow')}</span><b>${money(p.lowest, p.currency)}</b></div>
-      </div>` : ''}
-      ${sizeGrid(p, region)}
+      <div style="color:var(--text-secondary);font-size:13px">${esc(p0?.short_desc || '')}</div>
+      <div style="color:var(--text-tertiary);font-size:12px;margin-top:2px">${coll ? '<span class="tag veil">Veilance</span> ' : ''}${esc([cats, genderText(p0?.genders || item?.genders), pid].filter(Boolean).join(' · '))}</div>
+      ${here.length ? `<div class="chgrid">${here.map(p => channelBlock(p, region)).join('')}</div>${here.some(p => p.sz) ? sizeKey() : ''}` : ''}
       <div class="panel-h" style="margin:18px 0 6px"><h4 style="margin:0">${t('dTrend', { r: rname(region), c: rCur })}</h4><div class="spacer"></div>
         <div class="seg" id="dRangeSeg">${[['7d', 'r7d'], ['30d', 'r30d'], ['90d', 'r90d'], ['1y', 'r1y'], ['all', 'rAll']].map(([k, l]) => `<button data-dr="${k}">${t(l)}</button>`).join('')}</div></div>
       <div class="legend"><span><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span><i class="dot" style="background:var(--series-2)"></i>${t('mainline')}</span></div>
       <svg id="chartHist" style="width:100%;height:200px;display:block;overflow:visible"></svg>
       ${evs.length ? `<div style="margin-top:8px;font-size:12px;color:var(--text-secondary)">${evs.map(e => `${fmtTime(e.ts)}　${mk(e.market)} ${t('ev.' + e.type)}${e.old_price != null && e.new_price != null ? `：${fmtIn(e.old_price, rCur)} → ${fmtIn(e.new_price, rCur)}` : ''}`).join('<br>')}</div>` : ''}
       <h4>${t('dRegions')}</h4>
-      <div class="scroll" style="max-height:none;margin:0;padding:0"><table class="t"><thead><tr><th>${c[0]}</th><th>${c[1]}</th><th>${c[2]}</th><th>${c[3]}</th></tr></thead><tbody>${regRows}</tbody></table></div>
+      <div class="scroll" style="max-height:none;margin:0;padding:0"><table class="t rtable"><thead><tr><th>${c[0]}</th><th>${c[1]}</th><th>${c[2]}</th><th>${c[3]}</th></tr></thead><tbody>${regRows}</tbody></table></div>
     </div></div>`;
   dlg.querySelector('.x').onclick = () => dlg.close();
   if (!dlg.open) dlg.showModal();
@@ -748,7 +774,7 @@ async function openDetail(pid, market, region) {
 /* ============================== wiring ============================== */
 function rerenderAll() { renderChrome(); renderBanner(); renderRegionView(); renderTrends(); renderCompareView(); }
 function setRegion(code) {
-  state.region = localStorage.region2 = code; state.shown = 60; state.autoTab = true; state.cat = ''; state.lshown = 100;
+  state.region = localStorage.region2 = code; state.shown = 60; state.cat = ''; state.lshown = 100;
   renderChrome(); loadRegion(); writeHash();
 }
 function setView(v, push = true) {
@@ -761,15 +787,15 @@ function readHash() { return Object.fromEntries(new URLSearchParams(location.has
 function writeHash(push = false) {
   if (!state.meta) return;
   const h = new URLSearchParams({ v: state.view, r: state.region });
-  if (state.view === 'region') h.set('t', state.tab);
+  if (state.view === 'region') { h.set('s', state.section); if (state.section === 'full') h.set('sub', state.sub); }
   if (state.view === 'trends') h.set('rg', state.range);
   const url = '#' + h.toString();
   if (url !== location.hash) history[push ? 'pushState' : 'replaceState'](null, '', url);
 }
 addEventListener('popstate', () => {
   const h = readHash();
-  if (h.r && h.r !== state.region && R(h.r).has_data) { state.region = h.r; state.autoTab = !h.t; loadRegion(); }
-  if (h.t) state.tab = h.t;
+  if (h.r && h.r !== state.region && R(h.r).has_data) { state.region = h.r; state.autoTab = !h.s; loadRegion(); }
+  if (h.s) state.section = h.s; if (h.sub) state.sub = h.sub;
   if (h.rg) state.range = h.rg;
   if (h.v && h.v !== state.view) setView(h.v, false); else rerenderAll();
 });
@@ -780,18 +806,24 @@ function renderTheme() {
 }
 function goKpi(go) {
   const [kind, arg] = go.split(':');
-  if (kind === 'tab') {
-    state.tab = arg; state.cat = ''; state.shown = 60; renderList(); writeHash();
+  if (kind === 'sort' || kind === 'sub') {
+    if (kind === 'sort') state.sort = arg; else { state.section = 'full'; state.sub = arg; state.cat = ''; }
+    state.shown = 60; renderRegionView(); writeHash();
     $('#prodCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  } else {  // log:new / log:drop -> Trends, last 7 days, that change type
-    state.range = '7d'; state.logType = arg; state.lshown = 100;
-    setView('trends');
-    setTimeout(() => $('#logCard').scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+    return;
   }
+  // log:new / log:drop -> Trends, last 7 days, this section's channel, that change type
+  state.range = '7d'; state.logType = arg; state.lshown = 100; state.tch = secMarket();
+  setView('trends');
+  setTimeout(() => $('#logCard').scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+}
+function setSection(sec) {
+  state.section = sec; state.sub = 'all'; state.cat = ''; state.shown = 60;
+  renderRegionView(); writeHash();
 }
 function clearFilters() {
   $('#q').value = ''; state.gender = ''; state.cat = ''; state.minDisc = 0; $('#minDisc').value = '0';
-  ['#onlyLow', '#onlyNew'].forEach(x => $(x).classList.remove('on'));
+  ['#onlyLow', '#onlyNew', '#onlyVeil'].forEach(x => $(x).classList.remove('on'));
   state.shown = 60; renderList();
 }
 function stepDetail(d) {
@@ -823,7 +855,9 @@ document.addEventListener('click', e => {
   if (e.target.closest('#sizeClear')) { setSizes([]); renderSizePop(); return; }
   if (e.target.closest('#sizeDone')) { closeSizePop(); return; }
   if ((el = e.target.closest('[data-f]'))) { state.feed = el.dataset.f; renderFeed(); return; }
-  if ((el = e.target.closest('[data-t]'))) { state.tab = el.dataset.t; state.shown = 60; state.cat = ''; renderList(); writeHash(); return; }
+  if ((el = e.target.closest('[data-sec]'))) { setSection(el.dataset.sec); return; }
+  if ((el = e.target.closest('[data-sub]'))) { state.sub = el.dataset.sub; state.cat = ''; state.shown = 60; renderList(); writeHash(); return; }
+  if ((el = e.target.closest('[data-tch]'))) { state.tch = el.dataset.tch; state.lshown = 100; renderTrends(); return; }
   if ((el = e.target.closest('[data-g]'))) { state.gender = el.dataset.g; state.shown = 60; renderList(); return; }
   if ((el = e.target.closest('[data-c]'))) { state.cat = el.dataset.c; state.shown = 60; renderList(); return; }
   if ((el = e.target.closest('[data-rg]'))) {
@@ -841,7 +875,7 @@ document.addEventListener('click', e => {
   if ((el = e.target.closest('.toggle'))) {
     el.classList.toggle('on');
     if (el.id === 'feedAll') { state.feedAll = el.classList.contains('on'); loadRegion(); }
-    else if (['onlyLow', 'onlyNew'].includes(el.id)) { state.shown = 60; renderList(); }
+    else if (['onlyLow', 'onlyNew', 'onlyVeil'].includes(el.id)) { state.shown = 60; renderList(); }
     else if (el.id === 'exVat') { renderRegionCards(); renderMatrix(); }
     else { state.cshown = 80; renderMatrix(); }
     return;

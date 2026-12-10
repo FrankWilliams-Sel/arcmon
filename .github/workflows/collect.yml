@@ -1,10 +1,20 @@
 # Collect Arc'teryx prices every 6 hours, keep the database on the `data` branch, publish the dashboard to GitHub Pages.
+#
+# GitHub's own cron never fired for this repository, so an external timer (cron-job.org, see README) calls the
+# "run workflow" API every 6 hours with timer=true. Timer and cron runs skip themselves when the last collection
+# is under 5 hours old, so the two never collect twice in a row. Manual and push runs always collect.
 name: collect
+run-name: ${{ github.event_name == 'workflow_dispatch' && (format('{0}', inputs.timer) == 'true' && 'collect · timer' || 'collect · manual') || format('collect · {0}', github.event_name) }}
 
 on:
   schedule:
-    - cron: "17 */6 * * *"   # 00:17 / 06:17 / 12:17 / 18:17 UTC (GitHub may start scheduled runs a few minutes late)
-  workflow_dispatch:          # "Run workflow" button on the Actions tab
+    - cron: "17 */6 * * *"   # backup for the external timer: 00:17 / 06:17 / 12:17 / 18:17 UTC
+  workflow_dispatch:          # "Run workflow" button on the Actions tab, and the external timer
+    inputs:
+      timer:
+        description: "Started by the external timer: skip if the last collection was under 5 hours ago"
+        type: boolean
+        default: false
   push:                       # publish dashboard / collector changes as soon as they land on main
     branches: [main]
     paths: ["web/**", "arcmon/**", ".github/workflows/**"]
@@ -19,7 +29,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Timer and cron runs only collect when the data branch is at least 5 hours old.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      due: ${{ steps.check.outputs.due }}
+    steps:
+      - name: Is a collection due?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          TIMER: ${{ inputs.timer }}
+          MIN_GAP_HOURS: "5"
+        run: |
+          due=true
+          if [ "$EVENT" = "schedule" ] || [ "$TIMER" = "true" ]; then
+            last=$(gh api "repos/${GITHUB_REPOSITORY}/branches/data" --jq .commit.commit.committer.date 2>/dev/null || true)
+            if [ -n "$last" ]; then
+              age=$(( $(date -u +%s) - $(date -u -d "$last" +%s) ))
+              echo "last collection: $last ($(( age / 60 )) minutes ago)"
+              if [ "$age" -lt $(( MIN_GAP_HOURS * 3600 )) ]; then
+                due=false
+                echo "::notice title=Skipped::The last collection was $(( age / 60 )) minutes ago (under ${MIN_GAP_HOURS} h), so this run does nothing."
+              fi
+            fi
+          fi
+          echo "due=$due" | tee -a "$GITHUB_OUTPUT"
+
   collect:
+    needs: gate
+    if: needs.gate.outputs.due == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

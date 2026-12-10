@@ -6,7 +6,7 @@ Sources
 - arcteryx.com.au / arcteryx.jp: distributor-run Shopify stores (mainline only), via the public
   `/products.json` feed. Their SKUs start with the same 10-char model id (e.g. X000010583), so the
   products line up with the other regions.
-- Exchange rates: ECB reference rates from frankfurter.app (fallback: open.er-api.com).
+- Exchange rates: ECB reference rates from frankfurter.dev (fallback: open.er-api.com), refreshed every run.
 
 Requests are sequential with a pause between them.
 """
@@ -51,6 +51,8 @@ CORE_LISTINGS = {"mens", "womens"}   # must succeed; the others are best-effort
 LEGACY_SOURCES = {"arc": {"mens", "womens"}, "shopify": {"shopify"}}  # what databases from before source tracking used
 PAGE = 100
 PAUSE = 0.8  # seconds between requests
+LISTING_PASSES = 3     # fetch a listing up to this many times when its pages shifted mid-fetch
+COMPLETE_SHARE = 0.98  # a listing with fewer unique items than this share of the site's total is incomplete
 
 # Sale-event heuristics (per region & market, comparing a run with the previous one)
 SALE_MIN_ITEMS = 20        # need at least this many items present in both runs
@@ -112,16 +114,31 @@ def api_listing(host, country, slug, offset=0, filters=None):
 
 
 def fetch_all(host, country, slug, filters=None):
-    items, offset, first = [], 0, None
-    while True:
-        d = api_listing(host, country, slug, offset, filters)
-        first = first or d
-        total = d["pagination"]["totalCount"]
-        items.extend(d["productList"])
-        offset += PAGE
-        if not d["pagination"].get("hasMore") or offset >= total:
+    """All products of one listing, de-duplicated by id, with the site's total and the first page.
+    Offset pages can shift while the site re-sorts its catalogue: some items then appear on two pages and
+    others on none (seen on the Swedish site: 211 rows, about 20 repeats, 37 items missing). When rows repeat
+    or items are missing, the listing is fetched again and the passes are merged."""
+    merged, total, first = {}, 0, None
+    for n in range(1, LISTING_PASSES + 1):
+        rows, offset = [], 0
+        while True:
+            d = api_listing(host, country, slug, offset, filters)
+            first = first or d
+            total = d["pagination"]["totalCount"]
+            rows.extend(d["productList"])
+            offset += PAGE
+            if not d["pagination"].get("hasMore") or offset >= total:
+                break
+        repeats = len(rows) - len({p["id"] for p in rows})
+        for p in rows:
+            merged.setdefault(p["id"], p)
+        if len(merged) >= total or (not repeats and len(merged) >= total * COMPLETE_SHARE):
             break
-    return items, total, first
+        if n < LISTING_PASSES:
+            log(f"  {host}/{country}/{slug}: pass {n} had {repeats} repeated rows, "
+                f"{len(merged)}/{total} items so far; fetching again")
+            time.sleep(PAUSE * 3)
+    return list(merged.values()), total, first
 
 
 def _arc_image(p):
@@ -148,11 +165,12 @@ def collect_arc(region, market, known_cats):
             if slug in CORE_LISTINGS:
                 raise
             log(f"  {region}/{market}/{slug} skipped: {e}")
+            complete = False   # items listed only there must not be marked gone
             continue
         sources.add(slug)
         log(f"{region}/{market}/{slug}: {len(items)}/{total}")
-        if len(items) < total * 0.9:
-            complete = False
+        if len(items) < total * COMPLETE_SHARE:
+            complete = False   # don't mark anything gone on a partial listing
         facets[slug] = next((f["items"] for f in (first or {}).get("filterBar", {}).get("filterFacets", [])
                              if f.get("id") == "categories"), [])
         for p in items:
@@ -392,8 +410,8 @@ def refresh_sizes(conn, region, market, changed, ts, force=False):
 def fetch_fx():
     cur = sorted(({r["currency"] for r in REGIONS.values()} | {"CNY"}) - {"USD"})
     try:
-        d = http_json("https://api.frankfurter.app/latest?from=USD&to=" + ",".join(cur))
-        rates, src = d["rates"], f"ECB {d.get('date')} (frankfurter.app)"
+        d = http_json("https://api.frankfurter.dev/v1/latest?base=USD&symbols=" + ",".join(cur))
+        rates, src = d["rates"], f"ECB {d.get('date')} (frankfurter.dev)"
     except Exception:
         d = http_json("https://open.er-api.com/v6/latest/USD")
         rates, src = {c: d["rates"][c] for c in cur if c in d["rates"]}, "open.er-api.com"

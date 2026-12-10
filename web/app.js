@@ -143,7 +143,11 @@ function renderChrome() {
   const curs = [[baseCur, SYM[baseCur].trim()], ['CNY', '¥'], ['USD', 'US$'], ['orig', t('local')]].filter((x, i, a) => a.findIndex(y => y[0] === x[0]) === i);
   $('#curSeg').innerHTML = curs.map(([c, l]) => `<button data-cur="${c}" class="${state.cur === c ? 'on' : ''}">${l}</button>`).join('');
   const f = m.fx;
-  $('#fxNote').textContent = f && f.CNY && f[baseCur] ? t('fx', { cny: (f.CNY / f[baseCur]).toFixed(2), usd: (f.USD / f[baseCur]).toFixed(3) }) : '';
+  const fxDay = (m.fx_source || '').match(/(\d{4})-(\d{2})-(\d{2})/);   // "ECB 2026-12-10 (frankfurter.dev)"
+  $('#fxNote').textContent = f && f.CNY && f[baseCur]
+    ? t('fx', { cny: (f.CNY / f[baseCur]).toFixed(2), usd: (f.USD / f[baseCur]).toFixed(3) }) + (fxDay ? ' · ' + t('fxDate', { d: `${+fxDay[2]}/${+fxDay[3]}` }) : '')
+    : '';
+  $('#fxNote').title = m.fx_source ? t('fxSrc', { s: m.fx_source }) : '';
   $('#viewRegion').hidden = state.view !== 'region';
   $('#viewTrends').hidden = state.view !== 'trends';
   $('#viewCompare').hidden = state.view !== 'compare';

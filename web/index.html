@@ -7,13 +7,14 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1720" media="(prefers-color-scheme: dark)">
 <script>document.documentElement.dataset.theme = localStorage.theme || '';</script>
-<!-- condensed figures for prices and counts; loaded without blocking, system fonts stand in where Google Fonts is unreachable -->
+<!-- one family in two widths: Barlow for text, Barlow Semi Condensed for figures; loaded without blocking, system fonts stand in where Google Fonts is unreachable -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@300;600;700&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div class="topo" aria-hidden="true"></div>
 <div id="loadbar"></div>
 
 <header class="top">
@@ -51,7 +52,7 @@
   <main id="viewRegion">
     <section class="sechead">
       <div class="sections" id="sections"></div>
-      <div class="figures" id="kpis"></div>
+      <p class="spec" id="kpis"></p>
     </section>
 
     <section class="strip">
@@ -106,7 +107,7 @@
         <span class="spacer"></span>
         <span class="count" id="rangeNote"></span>
       </div>
-      <div class="figures wide" id="tKpis"></div>
+      <p class="spec tspec" id="tKpis"></p>
     </section>
     <section class="charts">
       <figure class="chart">

@@ -250,31 +250,25 @@ function renderBanner() {
   n.innerHTML = t('baseline', { r: rname(state.region) });
   n.classList.toggle('show', runs <= 1 && state.view !== 'compare');
 }
+// one line under the section tabs, like the spec line on a hang tag; the counts link to the log behind them
 function renderKpis() {
   const mkt = secMarket(), s = state.ov.latest[mkt] || {}, w = (state.ov.week_m || {})[mkt] || {}, outlet = state.section === 'outlet';
-  const newW = (w.new || 0) + (w.back || 0), newTip = t('kNewSub', { a: w.new || 0, b: w.back || 0 });
-  const items = outlet ? [
-    { label: t('sxAvg'), value: s.total ? Math.round(s.avg_discount) + '%' : '–', go: 'sort:disc' },
-    { label: t('sxMax'), value: s.total ? Math.round(s.max_discount || 0) + '%' : '–' },
-    { label: t('sxNew7'), value: newW, tip: newTip, go: 'log:new' },
-    { label: t('sxDrop7'), value: w.drop || 0, tip: t('kDropOSub'), go: 'log:drop' },
-  ] : [
-    { label: t('sxSale'), value: s.discounted ?? '–', go: 'sub:sale' },
-    { label: t('sxSaleAvg'), value: s.discounted ? Math.round(s.avg_discount || 0) + '%' : '–' },
-    { label: t('sxDrop7'), value: (w.markdown || 0) + (w.drop || 0), tip: t('kMarkdownSub', { a: w.markdown || 0, b: w.drop || 0 }), go: 'log:drop' },
-    { label: t('sxNew7'), value: newW, tip: newTip, go: 'log:new' },
-  ];
+  const B = v => `<b>${v}</b>`;
+  const link = (go, html, tip) => `<button class="sp" data-kpi="${go}" title="${esc([tip, t('kpiGo')].filter(Boolean).join('\n'))}">${html}</button>`;
+  const newN = (w.new || 0) + (w.back || 0), newTip = t('kNewSub', { a: w.new || 0, b: w.back || 0 });
+  const desc = outlet ? t('secOutletSub') : t(R(state.region).kind === 'arc' ? 'secFullSub' : 'secFullSubShop');
+  let html = outlet
+    ? t('specOutlet', { desc, avg: B(s.total ? Math.round(s.avg_discount) + '%' : '–'), max: B(s.total ? Math.round(s.max_discount || 0) + '%' : '–'),
+        new: link('log:new', t('specNew', { n: B(newN) }), newTip), drop: link('log:drop', t('specDrop', { n: B(w.drop || 0) }), t('kDropOSub')) })
+    : t('specFull', { desc, sale: link('sub:sale', t('specSale', { n: B(s.discounted ?? 0) })), avg: B(s.discounted ? Math.round(s.avg_discount || 0) + '%' : '–'),
+        drop: link('log:drop', t('specDrop', { n: B((w.markdown || 0) + (w.drop || 0)) }), t('kMarkdownSub', { a: w.markdown || 0, b: w.drop || 0 })),
+        new: link('log:new', t('specNew', { n: B(newN) }), newTip) });
   if (mineActive()) {  // only items with size data can be counted
     const sized = sectionRows(state.section, outlet ? 'all' : 'sale').filter(p => p.in_keys);
-    if (sized.length) items.unshift({ label: t(outlet ? 'sxMineO' : 'sxMineF'), value: sized.filter(p => hasMine(p.in_keys)).length, tip: t('kMineSub2', { n: sized.length }), hl: true });
+    if (sized.length) html += ` <span class="mine">${t(outlet ? 'specMineO' : 'specMineF', { n: B(sized.filter(p => hasMine(p.in_keys)).length), of: sized.length })}</span>`;
   }
-  $('#kpis').innerHTML = kpiHTML(items);
+  $('#kpis').innerHTML = html;
 }
-// figures: the number, its label under it; the clickable ones jump to the list or log behind them
-const kpiHTML = items => items.map(x => {
-  const tag = x.go ? 'button' : 'div', tip = [x.tip, x.go ? t('kpiGo') : ''].filter(Boolean).join('\n');
-  return `<${tag} class="fig${x.hl ? ' hl' : ''}"${x.go ? ` data-kpi="${x.go}"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="v">${x.value}</span><span class="l">${x.label}</span>${x.sub ? `<span class="s">${x.sub}</span>` : ''}</${tag}>`;
-}).join('');
 
 /* ---------- activity feed ---------- */
 const EVC = { new: ['+', 'var(--series-1)'], back: ['↺', 'var(--series-1)'], drop: ['↓', 'var(--good)'], markdown: ['↓', 'var(--good)'], raise: ['↑', 'var(--critical)'],
@@ -317,13 +311,18 @@ function renderSections() {
   const secs = hasOutlet() ? ['outlet', 'full'] : ['full'];
   if (!secs.includes(state.section)) state.section = secs[0];
   $('#sections').innerHTML = secs.map(sec => {
-    const n = sectionRows(sec, 'all').length, sale = sec === 'full' ? sectionRows('full', 'sale').length : 0, arc = R(state.region).kind === 'arc';
-    const desc = sec === 'outlet' ? t('secOutletSub') : t(arc ? 'secFullSub' : 'secFullSubShop');
+    const n = sectionRows(sec, 'all').length, arc = R(state.region).kind === 'arc';
     const host = sec === 'outlet' ? 'outlet.arcteryx.com' : arc ? 'arcteryx.com' : '';
-    return `<button class="sectab ${state.section === sec ? 'on' : ''}" data-sec="${sec}" style="--c:${SERIES[SEC_MARKET[sec]]}"${host ? ` title="${host}"` : ''}>
-      <span class="sn">${t(sec === 'outlet' ? 'secOutlet' : 'secFull')}</span><span class="sd">${desc}</span>
-      <span class="sc">${n}<small>${sec === 'full' ? t('secFullSale', { n: sale }) : t('secItems')}</small></span></button>`;
-  }).join('') + (secs.length === 1 ? `<div class="secnote">${t('kNoOutlet')}</div>` : '');
+    return `<button class="sectab ${state.section === sec ? 'on' : ''}" data-sec="${sec}"${host ? ` title="${host}"` : ''}><span class="sn">${t(sec === 'outlet' ? 'secOutlet' : 'secFull')}</span><span class="sc">${n}</span></button>`;
+  }).join('') + (secs.length === 1 ? `<span class="secnote">${t('kNoOutlet')}</span>` : '');
+  placeUnderline();
+}
+function placeUnderline() {  // the coloured rule slides to the tab you pick
+  const box = $('#sections'), on = box && box.querySelector('.sectab.on');
+  if (!on) { box?.style.setProperty('--uw', '0px'); return; }
+  box.style.setProperty('--ux', on.offsetLeft + 'px');
+  box.style.setProperty('--uw', on.offsetWidth + 'px');
+  box.style.setProperty('--uc', SERIES[SEC_MARKET[state.section]]);
 }
 const matchQuery = (p, q) => !q || [p.name, p.pid, p.collection, p.categories, catsText(p.categories)].some(x => (x || '').toLowerCase().includes(q));
 function renderList() {
@@ -361,15 +360,10 @@ function renderList() {
     $('#list').innerHTML = `<div class="empty">${t('noMatch')}${$('#clearFilters').hidden ? '' : `<br><button class="btn" data-clear>${t('clearFilters')}</button>`}</div>`;
     $('#moreBtn').hidden = true; return;
   }
-  $('#list').innerHTML = `<div class="grid">${list.slice(0, state.shown).map(card).join('')}</div>`;
+  const reveal = !state.revealed; state.revealed = true;   // the first row of deals comes in once, on the first render only
+  $('#list').innerHTML = `<div class="grid${reveal ? ' reveal' : ''}">${list.slice(0, state.shown).map((p, i) => card(p, i)).join('')}</div>`;
   $('#moreBtn').hidden = list.length <= state.shown;
   $('#moreBtn').textContent = t('more', { n: list.length - state.shown });
-}
-function spark(vals, color) {
-  if (!vals || vals.length < 2) return '';
-  const mn = Math.min(...vals), mx = Math.max(...vals), W = 70, H = 22;
-  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * (W - 4) + 2).toFixed(1)},${(mx === mn ? H / 2 : H - 3 - (v - mn) / (mx - mn) * (H - 6)).toFixed(1)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 }
 function badges(p) {
   const b = [];
@@ -390,11 +384,11 @@ function miniSizes(p) {
   items.slice(max).forEach(x => { if (x.mine) shown.push(x); });  // never hide a size you picked
   return `<div class="minisz">${shown.map(x => `<span class="${x.mine ? 'mine' : ''}${x.low ? ' low' : ''}" title="${x.low ? t('dLowSt') : ''}">${esc(sizeLabel(x.l))}</span>`).join('')}${items.length > shown.length ? `<span class="plus">+${items.length - shown.length}</span>` : ''}</div>`;
 }
-function card(p) {
+function card(p, i = 99) {
   const d = pct(p.regular_price, p.price_min), meta = [catsText(p.categories), genderText(p.genders)].filter(Boolean);
   const oth = p.other && p.other.active ? `<i class="dot" style="background:${SERIES[p.other.market]}"></i>${mk(p.other.market)}<b>${money(p.other.price_min, p.currency)}</b>` : '';
   const open = esc(t('openOn', { r: rname(state.region), m: mk(p.market) }));
-  return `<div class="prod" tabindex="0" data-pid="${esc(p.pid)}" data-m="${p.market}" data-r="${state.region}">
+  return `<div class="prod" tabindex="0" data-pid="${esc(p.pid)}" data-m="${p.market}" data-r="${state.region}"${i < 12 ? ` style="--i:${i}"` : ''}>
     <div class="img">${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="">` : ''}${d ? `<span class="off">−${d}%</span>` : ''}<div class="badges">${badges(p)}</div></div>
     <div class="body">
       <div class="name">${esc(p.name)}</div>
@@ -402,7 +396,7 @@ function card(p) {
       ${showOrig(p.currency) ? `<div class="orig">${fmtIn(p.price_min, p.currency)}</div>` : ''}
       <div class="cat">${p.collection === 'veilance' ? '<span class="tag veil">Veilance</span>' : ''}${meta.map(x => `<span>${esc(x)}</span>`).join('')}</div>
       ${miniSizes(p)}
-      <div class="foot"><span class="oth">${oth}</span><span class="fx">${spark(p.spark, SERIES[p.market])}${p.url ? `<a class="ext" href="${esc(p.url)}" target="_blank" rel="noopener" title="${open}" aria-label="${open}">${ICO.ext}</a>` : ''}</span></div>
+      <div class="foot"><span class="oth">${oth}</span>${p.url ? `<a class="ext" href="${esc(p.url)}" target="_blank" rel="noopener" title="${open}" aria-label="${open}">${ICO.ext}</a>` : ''}</div>
     </div></div>`;
 }
 
@@ -562,14 +556,14 @@ function renderTrends() {
   const cnt = (types, m) => ev.filter(e => types.includes(e.type) && (!m || e.market === m)).length;
   const drops = ev.filter(e => ['drop', 'markdown'].includes(e.type) && e.old_price);
   const pcts = drops.map(e => (e.old_price - e.new_price) / e.old_price * 100);
-  $('#tKpis').innerHTML = kpiHTML([
-    { label: t('tDrops'), value: drops.length, sub: ch === 'all' ? t('tDropsSub', { a: cnt(['drop', 'markdown'], 'outlet'), b: cnt(['drop', 'markdown'], 'mainline') }) : '' },
-    { label: t('tAvgDrop'), value: pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) + '%' : '–', sub: pcts.length ? t('tAvgDropSub', { d: Math.round(Math.max(...pcts)) }) : '' },
-    { label: t('tNew'), value: cnt(['new', 'back']), sub: t('tNewSub', { a: cnt(['new']), b: cnt(['back']) }) },
-    { label: t('tGone'), value: cnt(['gone']) },
-    { label: t('tRaise'), value: cnt(['raise']) },
-    { label: t('tSales'), value: cnt(['sale_start']), sub: t('tSalesSub') },
-  ]);
+  // the period's finding as one sentence, figures in bold, ahead of the charts
+  const B = v => `<b>${v}</b>`;
+  const rangeText = state.range === 'custom' ? `${ymd(from)} – ${ymd(to)}` : state.range === 'all' ? t('rangeAll') : t('rangeLbl', { r: t((RANGES.find(r => r[0] === state.range) || [, 'r30d'])[1]) });
+  $('#tKpis').innerHTML = t('tSpec', {
+    range: rangeText, drops: B(drops.length),
+    split: ch === 'all' ? t('tSplit', { a: B(cnt(['drop', 'markdown'], 'outlet')), b: B(cnt(['drop', 'markdown'], 'mainline')) }) : '',
+    avg: B(pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) + '%' : '–'), max: B(pcts.length ? Math.round(Math.max(...pcts)) + '%' : '–'),
+    new: B(cnt(['new', 'back'])), a: B(cnt(['new'])), b: B(cnt(['back'])), gone: B(cnt(['gone'])), raise: B(cnt(['raise'])), sales: B(cnt(['sale_start'])) });
   const S = state.ov.series, mks = R(state.region).markets.filter(m => ch === 'all' || m === ch), opt = { x0: from, x1: to };
   document.querySelectorAll('.lg-outlet').forEach(el => el.hidden = !mks.includes('outlet'));
   document.querySelectorAll('.lg-main').forEach(el => el.hidden = !mks.includes('mainline'));
@@ -969,7 +963,7 @@ function syncCtrlHeight() {  // the product toolbar sticks right below the (stic
   const c = $('.top'), sticky = getComputedStyle(c).position === 'sticky';
   document.documentElement.style.setProperty('--ctrl-h', (sticky ? c.offsetHeight : 0) + 'px');
 }
-addEventListener('resize', () => { syncCtrlHeight(); if (state.view === 'trends') renderTrends(); if ($('#dlg').open) renderDetailChart(); });
+addEventListener('resize', () => { syncCtrlHeight(); placeUnderline(); if (state.view === 'trends') renderTrends(); if ($('#dlg').open) renderDetailChart(); });
 addEventListener('scroll', () => { $('#toTop').hidden = scrollY < 900; }, { passive: true });
 $('#toTop').onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
 // load the next page of cards automatically when the end of the grid comes into view
@@ -978,3 +972,6 @@ new IntersectionObserver(entries => {
 }, { rootMargin: '600px' }).observe($('#sentinel'));
 syncCtrlHeight();
 load().then(() => { syncCtrlHeight(); writeHash(); });
+// web fonts change the tab widths once they arrive (they load after first paint), so measure again then
+document.fonts?.ready.then(() => placeUnderline());
+document.fonts?.addEventListener?.('loadingdone', () => placeUnderline());

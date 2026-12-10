@@ -1,0 +1,83 @@
+# Collect Arc'teryx prices every 6 hours, keep the database on the `data` branch, publish the dashboard to GitHub Pages.
+name: collect
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # 00:17 / 06:17 / 12:17 / 18:17 UTC (GitHub may start scheduled runs a few minutes late)
+  workflow_dispatch:          # "Run workflow" button on the Actions tab
+
+permissions:
+  contents: write   # push the database to the data branch
+  pages: write      # deploy the dashboard
+  id-token: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore database (data branch, or the seed on first run)
+        run: |
+          mkdir -p data
+          if git fetch --depth=1 origin +refs/heads/data:refs/remotes/origin/data 2>/dev/null; then
+            git show origin/data:arcmon.db > data/arcmon.db
+            echo "restored database from data branch"
+          elif [ -f seed/arcmon.db ]; then
+            cp seed/arcmon.db data/arcmon.db
+            echo "first run: starting from seed/arcmon.db"
+          fi
+
+      - name: Collect prices
+        run: python -m arcmon collect
+
+      - name: Save database to data branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python - <<'PY'
+          import sqlite3
+          c = sqlite3.connect("data/arcmon.db")
+          c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+          c.execute("VACUUM")
+          c.close()
+          PY
+          tmp=$(mktemp -d)
+          cp data/arcmon.db "$tmp/"
+          cd "$tmp"
+          git init -q -b data
+          git add arcmon.db
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "data $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data:data
+
+      - name: Back up database as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arcmon-db-${{ github.run_number }}
+          path: data/arcmon.db
+          retention-days: 14
+
+      - name: Export static dashboard
+        run: python -m arcmon export --out site --repo "${GITHUB_REPOSITORY}"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

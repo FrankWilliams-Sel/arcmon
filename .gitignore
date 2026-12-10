@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+# local database (the cloud copy lives on the `data` branch; seed/ holds the starting snapshot)
+data/
+site/
+.DS_Store
+# local editor / app tooling
+.claude/

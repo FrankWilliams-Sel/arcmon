@@ -282,6 +282,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         self.wfile.write(body)
 
@@ -324,12 +325,21 @@ def export_static(out_dir, repo=None, every_hours=6, minute=17):
     hist = _history(conn)
     for pid, rows in hist.items():
         dump(f"h/{pid}.json", rows)
-    with open(os.path.join(WEB_DIR, "index.html"), encoding="utf-8") as f:
-        page = f.read()
-    flag = {"repo": repo, "workflow": "collect.yml", "built_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat()}
-    page = page.replace("window.ARCMON_STATIC = null;", "window.ARCMON_STATIC = " + json.dumps(flag) + ";", 1)
-    with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
-        f.write(page)
+    built = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    flag = {"repo": repo, "workflow": "collect.yml", "built_at": built}
+    version = built[:19].replace(":", "").replace("-", "")
+    for name in os.listdir(WEB_DIR):
+        src = os.path.join(WEB_DIR, name)
+        if not os.path.isfile(src) or name.startswith("."):
+            continue
+        with open(src, encoding="utf-8") as f:
+            text = f.read()
+        if name == "index.html":
+            text = text.replace("window.ARCMON_STATIC = null;", "window.ARCMON_STATIC = " + json.dumps(flag) + ";", 1)
+            for asset in ("app.css", "i18n.js", "app.js"):  # cache-bust assets on every publish
+                text = text.replace(f'"{asset}"', f'"{asset}?v={version}"')
+        with open(os.path.join(out_dir, name), "w", encoding="utf-8") as f:
+            f.write(text)
     open(os.path.join(out_dir, ".nojekyll"), "w").close()
     conn.close()
     print(f"exported static site to {out_dir} ({len(hist)} price histories)")

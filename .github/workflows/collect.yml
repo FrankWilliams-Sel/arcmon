@@ -19,9 +19,6 @@ jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -79,5 +76,15 @@ jobs:
         with:
           path: site
 
+  # Separate job: the Pages artifact is reliably listed once the collect job has finished,
+  # and a failed deploy can be re-run on its own without collecting again.
+  deploy:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4

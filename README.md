@@ -6,6 +6,8 @@
 
 > 非官方个人项目，与 Arc'teryx / Amer Sports 无任何关联。数据来自官网公开页面，仅供个人参考，价格以官网为准。
 
+界面按 Anthropic 的 frontend-design 规范设计，颜色、字体、布局和原则见 [DESIGN.md](DESIGN.md)；改界面前先看那里。
+
 | 区域 | 货币 | Outlet | 主线 | 数据来源 |
 |---|---|---|---|---|
 | 美国、加拿大、英国、欧元区（德国站代表，各欧元国价格相同）、瑞士、瑞典、挪威、丹麦、波兰 | USD/CAD/GBP/EUR/CHF/SEK/NOK/DKK/PLN | ✓ | ✓ | arcteryx.com / outlet.arcteryx.com 列表接口 |

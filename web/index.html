@@ -2,155 +2,181 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>始祖鸟价格监控 by selim</title>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1720" media="(prefers-color-scheme: dark)">
 <script>document.documentElement.dataset.theme = localStorage.theme || '';</script>
+<!-- one family in two widths: Barlow for text, Barlow Semi Condensed for figures; loaded without blocking, system fonts stand in where Google Fonts is unreachable -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@300;600;700&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div class="topo" aria-hidden="true"></div>
 <div id="loadbar"></div>
-<div class="wrap">
-  <header class="appbar">
-    <div class="logo">A</div>
-    <div>
-      <div class="title"><span data-i18n="title"></span><span class="by">by selim</span></div>
-      <div class="status" id="status"></div>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M6 23 12 14l3.6 4.6L20 10l6 6" fill="none" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M21.6 16H26v-4.4" fill="none" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="title"><span data-i18n="title"></span><span class="by">by selim</span></span>
     </div>
-    <div class="spacer"></div>
-    <div class="seg" id="themeSeg"></div>
-    <div class="seg" id="langSeg"><button data-lang="zh">中文</button><button data-lang="en">EN</button></div>
+    <nav class="views" id="views" aria-label="views">
+      <button data-v="region" data-i18n="viewRegion"></button>
+      <button data-v="trends" data-i18n="viewTrends"></button>
+      <button data-v="compare" data-i18n="viewCompare"></button>
+    </nav>
+    <div class="tools">
+      <label class="region" id="regionCtrl"><span class="sr" data-i18n="region"></span><select class="sel" id="region"></select></label>
+      <div class="seg" id="curSeg" role="group"></div>
+      <button class="icon" id="themeBtn"></button>
+      <button class="icon lang" id="langBtn"></button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="statusbar">
+    <span class="status" id="status"></span>
     <span class="status" id="collectState"></span>
-    <button class="btn primary" id="collectBtn"></button>
-  </header>
-
-  <nav class="controls">
-    <div class="seg lg" id="views"><button data-v="region" data-i18n="viewRegion"></button><button data-v="trends" data-i18n="viewTrends"></button><button data-v="compare" data-i18n="viewCompare"></button></div>
-    <div class="ctrl" id="regionCtrl"><span class="lbl" data-i18n="region"></span><select class="sel" id="region"></select></div>
-    <div class="ctrl"><span class="lbl" data-i18n="currency"></span><div class="seg" id="curSeg"></div></div>
-    <div class="spacer"></div>
+    <button class="link" id="collectBtn"></button>
+    <span class="spacer"></span>
     <span class="status" id="fxNote"></span>
-  </nav>
-
+  </div>
   <div class="banner" id="saleBanner" role="status"></div>
   <div class="note" id="baselineNote"></div>
 
-  <!-- ===================== products view ===================== -->
-  <div id="viewRegion">
-    <section class="sections" id="sections"></section>
-    <section class="kpis" id="kpis"></section>
-    <section class="card strip">
-      <div class="panel-h">
-        <h3 data-i18n="stripTitle"></h3>
+  <!-- ===================== products ===================== -->
+  <main id="viewRegion">
+    <section class="sechead">
+      <div class="sections" id="sections"></div>
+      <p class="spec" id="kpis"></p>
+    </section>
+
+    <section class="strip">
+      <div class="strip-h">
+        <h2 data-i18n="stripTitle"></h2>
         <span class="count" id="feedCount"></span>
-        <div class="seg" id="feedChips"></div>
-        <button class="toggle" id="feedAll" data-i18n="feedAll"></button>
-        <div class="spacer"></div>
-        <button class="btn ghost" data-v="trends" data-i18n="fullLog"></button>
+        <div class="chips" id="feedChips"></div>
+        <button class="toggle sm" id="feedAll" data-i18n="feedAll"></button>
+        <span class="spacer"></span>
+        <button class="link" data-v="trends" data-i18n="fullLog"></button>
       </div>
       <div class="strip-row" id="feed"></div>
     </section>
-    <section class="card" id="prodCard">
+
+    <section class="products" id="prodCard">
+      <h2 class="sr" id="prodTitle"></h2>
       <div class="ptools">
-        <div class="panel-h">
-          <h3 id="prodTitle"></h3>
+        <div class="prow">
           <div class="seg" id="subSeg" hidden></div>
-          <div class="spacer"></div>
-          <button class="btn ghost" id="clearFilters" data-i18n="clearFilters" hidden></button>
-          <span class="count" id="prodCount"></span>
-        </div>
-        <div class="filters">
-          <div class="search"><input class="inp" type="search" id="q"></div>
-          <div class="seg" id="genderSeg"></div>
-          <button class="sizebtn" data-sizepick><span class="val"></span><span class="caret">▼</span></button>
-          <select class="sel" id="minDisc"></select>
-          <select class="sel" id="sort"></select>
-          <button class="toggle" id="onlyVeil">Veilance</button>
-          <button class="toggle" id="onlyLow" data-i18n="onlyLow"></button>
-          <button class="toggle" id="onlyNew" data-i18n="onlyNew"></button>
+          <div class="search"><input class="inp" type="search" id="q" autocomplete="off"></div>
+          <div class="filters">
+            <div class="seg" id="genderSeg"></div>
+            <button class="sizebtn" data-sizepick><span class="val"></span><svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <select class="sel" id="minDisc"></select>
+            <select class="sel" id="sort"></select>
+            <button class="toggle" id="onlyVeil">Veilance</button>
+            <button class="toggle" id="onlyLow" data-i18n="onlyLow"></button>
+            <button class="toggle" id="onlyNew" data-i18n="onlyNew"></button>
+          </div>
+          <div class="pcount">
+            <button class="link" id="clearFilters" data-i18n="clearFilters" hidden></button>
+            <span class="count" id="prodCount"></span>
+          </div>
         </div>
         <div class="cats" id="cats"></div>
       </div>
-      <div class="cap size-note" data-i18n="sizeNote" hidden></div>
+      <p class="cap size-note" data-i18n="sizeNote" hidden></p>
       <div class="otherhit" id="otherHit" hidden></div>
       <div id="list"></div>
       <div id="sentinel"></div>
       <div class="more"><button class="btn" id="moreBtn" hidden></button></div>
     </section>
-  </div>
+  </main>
 
-  <!-- ===================== trends view ===================== -->
-  <div id="viewTrends" hidden>
-    <section class="card" style="margin-bottom:14px">
-      <div class="panel-h" style="margin-bottom:14px">
+  <!-- ===================== trends ===================== -->
+  <main id="viewTrends" hidden>
+    <section class="band">
+      <div class="panel-h">
         <div class="seg" id="rangeSeg"></div>
         <div class="seg" id="tChSeg"></div>
         <div class="ctrl" id="customRange" hidden><input class="inp" type="date" id="rFrom"><span class="lbl" data-i18n="rangeTo"></span><input class="inp" type="date" id="rTo"></div>
-        <div class="spacer"></div>
+        <span class="spacer"></span>
         <span class="count" id="rangeNote"></span>
       </div>
-      <div class="kpis" id="tKpis" style="margin:0"></div>
+      <p class="spec tspec" id="tKpis"></p>
     </section>
     <section class="charts">
-      <div class="card chart">
-        <h3 data-i18n="chartDisc"></h3>
-        <div class="cap" data-i18n="chartDiscCap"></div>
+      <figure class="chart">
+        <h2 data-i18n="chartDisc"></h2>
+        <p class="cap" data-i18n="chartDiscCap"></p>
         <div class="legend"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span class="lg-main"><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div>
         <svg id="chartDisc" role="img"></svg>
-      </div>
-      <div class="card chart">
-        <h3 data-i18n="chartCount"></h3>
-        <div class="cap" data-i18n="chartCountCap"></div>
+      </figure>
+      <figure class="chart">
+        <h2 data-i18n="chartCount"></h2>
+        <p class="cap" data-i18n="chartCountCap"></p>
         <div class="legend"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span class="lg-main"><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div>
         <svg id="chartCount" role="img"></svg>
-      </div>
+      </figure>
     </section>
-    <section class="card chart" style="margin-bottom:14px">
-      <div class="panel-h" style="margin-bottom:4px"><h3 data-i18n="actTitle"></h3><div class="seg" id="actType"></div><div class="spacer"></div>
-        <div class="legend" style="margin:0"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span class="lg-main"><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div></div>
-      <div class="cap" id="actCap"></div>
-      <svg id="chartAct" role="img" style="height:180px"></svg>
+    <section class="band chart">
+      <div class="panel-h"><h2 data-i18n="actTitle"></h2><div class="seg" id="actType"></div><span class="spacer"></span>
+        <div class="legend"><span class="lg-outlet"><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span class="lg-main"><i class="dot" style="background:var(--series-2)"></i><span data-i18n="mainline"></span></span></div></div>
+      <p class="cap" id="actCap"></p>
+      <svg id="chartAct" role="img" class="bars"></svg>
     </section>
-    <section class="card" id="logCard">
-      <div class="panel-h" style="margin-bottom:2px"><h3 data-i18n="logTitle"></h3><span class="count" id="logCount"></span><div class="spacer"></div><button class="btn" id="csvBtn" data-i18n="csv"></button></div>
-      <div class="cap" data-i18n="logCap"></div>
+    <section class="band" id="logCard">
+      <div class="panel-h"><h2 data-i18n="logTitle"></h2><span class="count" id="logCount"></span><span class="spacer"></span><button class="btn" id="csvBtn" data-i18n="csv"></button></div>
+      <p class="cap" data-i18n="logCap"></p>
       <div class="filters">
         <div class="seg" id="logType"></div>
-        <div class="search"><input class="inp" type="search" id="lq"></div>
+        <div class="search"><input class="inp" type="search" id="lq" autocomplete="off"></div>
         <select class="sel" id="lsort"></select>
       </div>
       <div class="scroll"><table class="t log" id="logTable"></table></div>
       <div class="more"><button class="btn" id="logMore" hidden></button></div>
     </section>
-  </div>
+  </main>
 
-  <!-- ===================== compare view ===================== -->
-  <div id="viewCompare" hidden>
-    <section class="card" style="margin-bottom:14px">
-      <div class="sec-h"><h3 data-i18n="levels"></h3></div>
-      <div class="cap" id="idxCap"></div>
-      <div class="filters"><div class="seg" id="idxBasis"></div><button class="toggle" id="exVat" data-i18n="exVat"></button></div>
-      <div class="rgrid" id="regionCards"></div>
+  <!-- ===================== compare ===================== -->
+  <main id="viewCompare" hidden>
+    <section class="band">
+      <div class="panel-h"><h2 data-i18n="levels"></h2><span class="spacer"></span><div class="seg" id="idxBasis"></div><button class="toggle" id="exVat" data-i18n="exVat"></button></div>
+      <p class="cap" id="idxCap"></p>
+      <div class="rbars" id="regionCards"></div>
     </section>
-    <section class="card">
-      <div class="sec-h"><h3 data-i18n="matrix"></h3><span class="count" id="cmpCount"></span></div>
-      <div class="cap" data-i18n="matrixCap"></div>
+    <section class="band">
+      <div class="panel-h"><h2 data-i18n="matrix"></h2><span class="count" id="cmpCount"></span></div>
+      <p class="cap" data-i18n="matrixCap"></p>
       <div class="filters">
         <div class="seg" id="cmpBasis"></div>
-        <div class="search"><input class="inp" type="search" id="cq"></div>
+        <div class="search"><input class="inp" type="search" id="cq" autocomplete="off"></div>
         <div class="seg" id="cgenderSeg"></div>
-        <button class="sizebtn" data-sizepick><span class="val"></span><span class="caret">▼</span></button>
+        <button class="sizebtn" data-sizepick><span class="val"></span><svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <select class="sel" id="ccat"></select>
         <select class="sel" id="csort"></select>
         <button class="toggle" id="minRegions" data-i18n="minRegions"></button>
       </div>
-      <div class="cap size-note" data-i18n="sizeNoteCmp" hidden></div>
+      <p class="cap size-note" data-i18n="sizeNoteCmp" hidden></p>
       <div class="scroll"><table class="t" id="cmpTable"></table></div>
       <div class="more"><button class="btn" id="cmpMore" hidden></button></div>
     </section>
-  </div>
-  <footer class="foot-note"><span data-i18n="footer"></span><br><span data-i18n="kbd"></span> · <b class="by-foot">by selim</b></footer>
+  </main>
+
+  <footer class="foot"><p data-i18n="footer"></p><p><span data-i18n="kbd"></span><b class="by-foot">by selim</b></p></footer>
 </div>
-<button class="totop" id="toTop" hidden>↑</button>
+
+<!-- phones: views as a bottom tab bar -->
+<nav class="tabbar" id="tabbar" aria-label="views">
+  <button data-v="region"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg><span data-i18n="viewRegion"></span></button>
+  <button data-v="trends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17.5 9 11l4 4 7.5-8.5"/><path d="M15.5 6.5h5v5"/></svg><span data-i18n="viewTrends"></span></button>
+  <button data-v="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h9M4 12h16M4 17.5h6"/></svg><span data-i18n="viewCompareShort"></span></button>
+</nav>
+<button class="totop" id="toTop" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 
 <div class="pop" id="sizePop" hidden></div>
 <div class="tip" id="tip"></div>

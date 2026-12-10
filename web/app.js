@@ -41,7 +41,7 @@ const fmtDate = x => { const d = new Date(x); return `${d.getMonth() + 1}/${d.ge
 const ymd = x => { const d = new Date(x); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const ago = iso => { const m = (Date.now() - new Date(iso)) / 60000; if (m < 60) return t('ago.m', { n: Math.max(1, Math.round(m)) }); if (m < 1440) return t('ago.h', { n: Math.round(m / 60) }); return t('ago.d', { n: Math.round(m / 1440) }); };
 const catName = c => LANG === 'zh' ? (CAT_ZH[c] || c) : c;
-const catsText = c => (c || '').split(',').filter(Boolean).map(catName).join(' · ');
+const catsText = c => (c || '').split(',').filter(Boolean).map(catName).join(LANG === 'zh' ? '、' : ', ');
 const genderText = g => (g || '').split(',').filter(Boolean).map(x => ({ mens: t('gM'), womens: t('gW') }[x] || x)).join('/');
 const isNewItem = p => !p.is_baseline && (Date.now() - new Date(p.first_seen_at)) < 14 * DAY;
 const atLow = p => p.observations > 1 && p.price_min <= p.lowest && p.lowest < p.highest;
@@ -49,6 +49,18 @@ const getJSON = u => fetch(u).then(r => r.json());
 // segmented control: items = [[value, label, extraHTML?]]
 const segHTML = (attr, cur, items) => items.map(([k, label, extra = '']) => `<button data-${attr}="${k}" class="${cur === k ? 'on' : ''}">${label}${extra}</button>`).join('');
 const genderOpts = () => [['', t('gAll')], ['mens', t('gM')], ['womens', t('gW')]];
+const listJoin = a => a.join(LANG === 'zh' ? '，' : ', ');
+// product photos sit on a light "scree" tile; multiply blends their white backdrop into it
+const thumb = src => `<span class="th"><img loading="lazy" src="${esc(src)}" alt=""></span>`;
+const ICO = {
+  ext: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5h6v6M12.5 3.5 4 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  x: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  prev: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  next: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  theme_auto: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>',
+  theme_light: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4 7 7M17 17l1.6 1.6M5.4 18.6 7 17M17 7l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  theme_dark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+};
 
 /* sizes: canonical keys (North American labels) are classified into groups; a pick is "group:value" */
 const TOP_ORDER = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL'];
@@ -122,37 +134,42 @@ function applyI18n() {
   $('#minDisc').innerHTML = [0, 30, 50, 70].map(d => `<option value="${d}" ${state.minDisc === d ? 'selected' : ''}>${d ? t('discMin', { d }) : t('discAny')}</option>`).join('');
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   ['#q', '#cq', '#lq'].forEach(s => { $(s).placeholder = t('search'); });
-  document.querySelectorAll('#langSeg button').forEach(b => b.classList.toggle('on', b.dataset.lang === LANG));
   renderTheme();
   renderChrome();
 }
 function renderChrome() {
-  const m = state.meta;
-  $('#status').innerHTML = m.last_run
-    ? `<span class="live"></span>${t('status', { t: fmtTime(m.last_run.started_at), ago: ago(m.last_run.started_at), n: m.runs, r: m.regions.filter(r => r.has_data).length })}`
-      + (m.collector.next_run ? t(STATIC ? 'statusNextGH' : 'statusNext', { t: fmtTime(m.collector.next_run) }) : '')
-    : t('noData');
+  const m = state.meta, st = $('#status');
+  if (m.last_run) {
+    const lr = m.last_run.started_at;
+    st.innerHTML = `<span class="live"></span>${t('statusUpd', { t: fmtTime(lr), ago: ago(lr) })}`
+      + (m.collector.next_run ? `<span class="sep"></span>${t(STATIC ? 'statusNextGH' : 'statusNext', { t: fmtTime(m.collector.next_run) })}` : '');
+    st.title = t('statusRuns', { n: m.runs, r: m.regions.filter(r => r.has_data).length });
+  } else { st.textContent = t('noData'); st.title = ''; }
   if (STATIC) {
     $('#collectBtn').textContent = t('collectGH'); $('#collectBtn').hidden = !actionsURL(); $('#collectState').textContent = '';
   } else {
     $('#collectBtn').textContent = t('collect'); $('#collectBtn').disabled = m.collector.running;
     $('#collectState').textContent = m.collector.running ? t('collecting') : (m.collector.last_error ? t('collectErr') + m.collector.last_error : '');
   }
-  $('#region').innerHTML = m.regions.map(r => `<option value="${r.code}" ${r.code === state.region ? 'selected' : ''} ${r.has_data ? '' : 'disabled'}>${r.flag || ''} ${esc(LANG === 'en' ? r.name_en : r.name)} · ${r.currency}${r.markets.includes('outlet') ? '' : ' · ' + t('onlyMain')}${r.code === BASE() ? ' · ' + t('baseTag') : ''}</option>`).join('');
+  const paren = x => LANG === 'zh' ? `（${x}）` : ` (${x})`;
+  $('#region').innerHTML = m.regions.map(r => {
+    const extra = listJoin([r.currency, r.code === BASE() ? t('baseTag') : '', r.markets.includes('outlet') ? '' : t('onlyMain')].filter(Boolean));
+    return `<option value="${r.code}" ${r.code === state.region ? 'selected' : ''} ${r.has_data ? '' : 'disabled'}>${r.flag || ''} ${esc(LANG === 'en' ? r.name_en : r.name)}${paren(extra)}</option>`;
+  }).join('');
   const baseCur = R(BASE()).currency || 'CAD';
   const curs = [[baseCur, SYM[baseCur].trim()], ['CNY', '¥'], ['USD', 'US$'], ['orig', t('local')]].filter((x, i, a) => a.findIndex(y => y[0] === x[0]) === i);
   $('#curSeg').innerHTML = curs.map(([c, l]) => `<button data-cur="${c}" class="${state.cur === c ? 'on' : ''}">${l}</button>`).join('');
   const f = m.fx;
   const fxDay = (m.fx_source || '').match(/(\d{4})-(\d{2})-(\d{2})/);   // "ECB 2026-12-10 (frankfurter.dev)"
   $('#fxNote').textContent = f && f.CNY && f[baseCur]
-    ? t('fx', { cny: (f.CNY / f[baseCur]).toFixed(2), usd: (f.USD / f[baseCur]).toFixed(3) }) + (fxDay ? ' · ' + t('fxDate', { d: `${+fxDay[2]}/${+fxDay[3]}` }) : '')
+    ? t('fx', { cny: (f.CNY / f[baseCur]).toFixed(2), usd: (f.USD / f[baseCur]).toFixed(3) }) + (fxDay ? t('fxDate', { d: `${+fxDay[2]}/${+fxDay[3]}` }) : '')
     : '';
   $('#fxNote').title = m.fx_source ? t('fxSrc', { s: m.fx_source }) : '';
   $('#viewRegion').hidden = state.view !== 'region';
   $('#viewTrends').hidden = state.view !== 'trends';
   $('#viewCompare').hidden = state.view !== 'compare';
   $('#regionCtrl').hidden = state.view === 'compare';
-  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === state.view));
+  document.querySelectorAll('#views button, #tabbar button').forEach(b => b.classList.toggle('on', b.dataset.v === state.view));
   renderSizeButton();
 }
 
@@ -181,7 +198,7 @@ function renderSizeButton() {
   const labels = state.sizes.map(pickText);
   document.querySelectorAll('[data-sizepick]').forEach(b => {
     b.classList.toggle('is-empty', !labels.length);
-    b.querySelector('.val').textContent = labels.length ? t('sizeBtn', { s: labels.join(' · ') }) : t('sizeAll');
+    b.querySelector('.val').textContent = labels.length ? t('sizeBtn', { s: listJoin(labels) }) : t('sizeAll');
   });
   document.querySelectorAll('.size-note').forEach(n => { n.hidden = !labels.length; });
 }
@@ -226,7 +243,7 @@ function renderBanner() {
   if (!state.ov) return;
   const ov = state.ov, b = $('#saleBanner');
   if (ov.active_sales.length) {
-    b.innerHTML = `<span style="font-size:18px">🔥</span><div>${ov.active_sales.map(s => `<div><b>${t('onSale')}</b> · ${eventText(s)} <span class="count">${t('found', { ago: ago(s.ts) })}</span></div>`).join('')}</div>`;
+    b.innerHTML = `<span class="bdg">%</span><div>${ov.active_sales.map(s => `<div><b>${t('onSale')}</b>　${eventText(s)}　<span class="count">${t('found', { ago: ago(s.ts) })}</span></div>`).join('')}</div>`;
     b.classList.add('show');
   } else b.classList.remove('show');
   const n = $('#baselineNote'), runs = ov.series.filter(s => s.market === 'mainline').length;
@@ -234,29 +251,34 @@ function renderBanner() {
   n.classList.toggle('show', runs <= 1 && state.view !== 'compare');
 }
 function renderKpis() {
-  const mkt = secMarket(), s = state.ov.latest[mkt] || {}, w = (state.ov.week_m || {})[mkt] || {};
-  const tiles = state.section === 'outlet' ? [
-    { label: t('kOutlet'), value: s.total ?? '–', sub: t('kOutletSub', { d: Math.round(s.max_discount || 0) }) },
-    { label: t('kAvg'), value: s.total ? Math.round(s.avg_discount) + '%' : '–', sub: t('kAvgSub'), go: 'sort:disc' },
-    { label: t('kNewO'), value: (w.new || 0) + (w.back || 0), sub: t('kNewSub', { a: w.new || 0, b: w.back || 0 }), go: 'log:new' },
-    { label: t('kDropO'), value: w.drop || 0, sub: t('kDropOSub'), go: 'log:drop' },
+  const mkt = secMarket(), s = state.ov.latest[mkt] || {}, w = (state.ov.week_m || {})[mkt] || {}, outlet = state.section === 'outlet';
+  const newW = (w.new || 0) + (w.back || 0), newTip = t('kNewSub', { a: w.new || 0, b: w.back || 0 });
+  const items = outlet ? [
+    { label: t('sxAvg'), value: s.total ? Math.round(s.avg_discount) + '%' : '–', go: 'sort:disc' },
+    { label: t('sxMax'), value: s.total ? Math.round(s.max_discount || 0) + '%' : '–' },
+    { label: t('sxNew7'), value: newW, tip: newTip, go: 'log:new' },
+    { label: t('sxDrop7'), value: w.drop || 0, tip: t('kDropOSub'), go: 'log:drop' },
   ] : [
-    { label: t('kFull'), value: s.total ?? '–', sub: t('kFullSub', { n: s.discounted ?? 0 }), go: 'sub:all' },
-    { label: t('kFullSale'), value: s.discounted ?? '–', sub: s.discounted ? t('kFullSaleSub', { d: Math.round(s.avg_discount || 0) }) : '', go: 'sub:sale' },
-    { label: t('kMarkdown'), value: (w.markdown || 0) + (w.drop || 0), sub: t('kMarkdownSub', { a: w.markdown || 0, b: w.drop || 0 }), go: 'log:drop' },
-    { label: t('kNewF'), value: (w.new || 0) + (w.back || 0), sub: t('kNewSub', { a: w.new || 0, b: w.back || 0 }), go: 'log:new' },
+    { label: t('sxSale'), value: s.discounted ?? '–', go: 'sub:sale' },
+    { label: t('sxSaleAvg'), value: s.discounted ? Math.round(s.avg_discount || 0) + '%' : '–' },
+    { label: t('sxDrop7'), value: (w.markdown || 0) + (w.drop || 0), tip: t('kMarkdownSub', { a: w.markdown || 0, b: w.drop || 0 }), go: 'log:drop' },
+    { label: t('sxNew7'), value: newW, tip: newTip, go: 'log:new' },
   ];
   if (mineActive()) {  // only items with size data can be counted
-    const sized = sectionRows(state.section, state.section === 'full' ? 'sale' : 'all').filter(p => p.in_keys);
-    if (sized.length) tiles.splice(1, 0, { label: t(state.section === 'outlet' ? 'kMine' : 'kMineFull'), value: sized.filter(p => hasMine(p.in_keys)).length, sub: t('kMineSub2', { n: sized.length }), hl: true });
+    const sized = sectionRows(state.section, outlet ? 'all' : 'sale').filter(p => p.in_keys);
+    if (sized.length) items.unshift({ label: t(outlet ? 'sxMineO' : 'sxMineF'), value: sized.filter(p => hasMine(p.in_keys)).length, tip: t('kMineSub2', { n: sized.length }), hl: true });
   }
-  $('#kpis').innerHTML = kpiHTML(tiles);
+  $('#kpis').innerHTML = kpiHTML(items);
 }
-const kpiHTML = tiles => tiles.map(x => `<div class="card kpi ${x.hl ? 'hl' : ''} ${x.go ? 'click' : ''}" ${x.go ? `data-kpi="${x.go}" title="${t('kpiGo')}"` : ''}><div class="label">${x.label}</div><div class="value">${x.value}</div><div class="sub">${x.sub || ''}</div></div>`).join('');
+// figures: the number, its label under it; the clickable ones jump to the list or log behind them
+const kpiHTML = items => items.map(x => {
+  const tag = x.go ? 'button' : 'div', tip = [x.tip, x.go ? t('kpiGo') : ''].filter(Boolean).join('\n');
+  return `<${tag} class="fig${x.hl ? ' hl' : ''}"${x.go ? ` data-kpi="${x.go}"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="v">${x.value}</span><span class="l">${x.label}</span>${x.sub ? `<span class="s">${x.sub}</span>` : ''}</${tag}>`;
+}).join('');
 
 /* ---------- activity feed ---------- */
-const EVC = { new: ['＋', 'var(--series-1)'], back: ['↺', 'var(--series-1)'], drop: ['↓', 'var(--good)'], markdown: ['↓', 'var(--good)'], raise: ['↑', 'var(--critical)'],
-  gone: ['×', 'var(--text-tertiary)'], sale_start: ['🔥', 'var(--critical)'], sale_end: ['■', 'var(--text-tertiary)'], new_wave: ['✦', 'var(--series-1)'] };
+const EVC = { new: ['+', 'var(--series-1)'], back: ['↺', 'var(--series-1)'], drop: ['↓', 'var(--good)'], markdown: ['↓', 'var(--good)'], raise: ['↑', 'var(--critical)'],
+  gone: ['×', 'var(--text-tertiary)'], sale_start: ['%', 'var(--critical)'], sale_end: ['%', 'var(--text-tertiary)'], new_wave: ['+', 'var(--series-1)'] };
 function feedMatch(e, f) {
   return f === 'all' || (f === 'new' && ['new', 'back', 'new_wave'].includes(e.type)) || (f === 'drop' && ['drop', 'markdown'].includes(e.type))
     || (f === 'sale' && ['sale_start', 'sale_end'].includes(e.type)) || (f === 'gone' && e.type === 'gone');
@@ -270,15 +292,16 @@ function renderFeed() {
   $('#feed').innerHTML = list.slice(0, 40).map(e => {
     const [icon, color] = EVC[e.type] || ['•', 'var(--text-tertiary)'];
     const cur = e.currency || R(e.region).currency;
-    const head = e.pid && e.image ? `<img loading="lazy" src="${esc(e.image)}" alt="">` : `<div class="icon">${icon}</div>`;
+    const head = e.pid && e.image ? thumb(e.image) : `<span class="ic" style="color:${color}">${icon}</span>`;
+    const off = e.regular_price && e.new_price < e.regular_price ? `　−${pct(e.regular_price, e.new_price)}%` : '';
     let s = '';
-    if (['drop', 'markdown', 'raise'].includes(e.type)) s = t('evPrice', { a: money(e.old_price, cur), b: money(e.new_price, cur), r: money(e.regular_price, cur), d: pct(e.regular_price, e.new_price) });
-    else if (['new', 'back'].includes(e.type)) s = `<b>${money(e.new_price, cur)}</b>` + (e.regular_price && e.new_price < e.regular_price ? ` · −${pct(e.regular_price, e.new_price)}%` : '');
+    if (['drop', 'markdown', 'raise'].includes(e.type)) s = `${money(e.old_price, cur)} → <b>${money(e.new_price, cur)}</b>${off}`;
+    else if (['new', 'back'].includes(e.type)) s = `<b>${money(e.new_price, cur)}</b>${off}`;
     else if (e.type === 'gone') s = t('evGone', { v: money(e.old_price, cur) });
-    return `<div class="evc" ${e.pid ? `data-pid="${esc(e.pid)}" data-m="${e.market}" data-r="${e.region}"` : ''}>${head}<div style="min-width:0">
+    return `<div class="evc" ${e.pid ? `data-pid="${esc(e.pid)}" data-m="${e.market}" data-r="${e.region}"` : ''}>${head}<div class="evt">
       <div class="t">${e.pid ? esc(e.pname || e.detail) : eventText(e)}</div>
       ${s ? `<div class="s">${s}</div>` : ''}
-      <div class="s"><span class="tag"><i class="dot" style="background:${color}"></i>${t('ev.' + e.type)}</span> <span class="tag"><i class="dot" style="background:${SERIES[e.market]}"></i>${state.feedAll ? esc(rname(e.region)) + ' ' : ''}${mk(e.market)}</span> ${ago(e.ts)}</div></div></div>`;
+      <div class="m"><span><i class="dot" style="background:${color}"></i>${t('ev.' + e.type)}</span>${state.feedAll ? `<span>${esc(rname(e.region))}</span>` : ''}<span>${ago(e.ts)}</span></div></div></div>`;
   }).join('');
 }
 
@@ -294,11 +317,12 @@ function renderSections() {
   const secs = hasOutlet() ? ['outlet', 'full'] : ['full'];
   if (!secs.includes(state.section)) state.section = secs[0];
   $('#sections').innerHTML = secs.map(sec => {
-    const n = sectionRows(sec, 'all').length, sale = sec === 'full' ? sectionRows('full', 'sale').length : 0;
-    const desc = sec === 'outlet' ? t('secOutletSub') : t(R(state.region).kind === 'arc' ? 'secFullSub' : 'secFullSubShop');
-    return `<button class="secbtn ${state.section === sec ? 'on' : ''}" data-sec="${sec}"><i class="dot" style="background:${SERIES[SEC_MARKET[sec]]}"></i>
-      <div><div class="sn">${t(sec === 'outlet' ? 'secOutlet' : 'secFull')}</div><div class="sd">${desc}</div></div>
-      <div class="sc">${n}<small>${sec === 'full' ? t('secFullSale', { n: sale }) : t('secItems')}</small></div></button>`;
+    const n = sectionRows(sec, 'all').length, sale = sec === 'full' ? sectionRows('full', 'sale').length : 0, arc = R(state.region).kind === 'arc';
+    const desc = sec === 'outlet' ? t('secOutletSub') : t(arc ? 'secFullSub' : 'secFullSubShop');
+    const host = sec === 'outlet' ? 'outlet.arcteryx.com' : arc ? 'arcteryx.com' : '';
+    return `<button class="sectab ${state.section === sec ? 'on' : ''}" data-sec="${sec}" style="--c:${SERIES[SEC_MARKET[sec]]}"${host ? ` title="${host}"` : ''}>
+      <span class="sn">${t(sec === 'outlet' ? 'secOutlet' : 'secFull')}</span><span class="sd">${desc}</span>
+      <span class="sc">${n}<small>${sec === 'full' ? t('secFullSale', { n: sale }) : t('secItems')}</small></span></button>`;
   }).join('') + (secs.length === 1 ? `<div class="secnote">${t('kNoOutlet')}</div>` : '');
 }
 const matchQuery = (p, q) => !q || [p.name, p.pid, p.collection, p.categories, catsText(p.categories)].some(x => (x || '').toLowerCase().includes(q));
@@ -367,14 +391,19 @@ function miniSizes(p) {
   return `<div class="minisz">${shown.map(x => `<span class="${x.mine ? 'mine' : ''}${x.low ? ' low' : ''}" title="${x.low ? t('dLowSt') : ''}">${esc(sizeLabel(x.l))}</span>`).join('')}${items.length > shown.length ? `<span class="plus">+${items.length - shown.length}</span>` : ''}</div>`;
 }
 function card(p) {
-  const d = pct(p.regular_price, p.price_min);
-  return `<div class="prod" data-pid="${esc(p.pid)}" data-m="${p.market}" data-r="${state.region}">
-    <div class="img">${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="${esc(p.name)}">` : ''}${d ? `<span class="off">−${d}%</span>` : ''}<div class="badges">${badges(p)}</div></div>
-    <div class="body"><div class="name">${esc(p.name)}</div><div class="cat">${p.collection === 'veilance' ? '<span class="tag veil">Veilance</span> ' : ''}${esc(catsText(p.categories))}${p.genders ? ' · ' + esc(genderText(p.genders)) : ''}</div>
-    <div class="price"><span class="now">${money(p.price_min, p.currency)}${p.price_max > p.price_min ? '+' : ''}</span>${d ? `<span class="was">${money(p.regular_price, p.currency)}</span>` : ''}${showOrig(p.currency) ? `<span class="orig">${fmtIn(p.price_min, p.currency)}</span>` : ''}</div>
-    ${miniSizes(p)}
-    <div class="foot"><span>${p.other && p.other.active ? `${mk(p.other.market)} ${money(p.other.price_min, p.currency)}` : ''}</span>
-      <span style="display:flex;align-items:center;gap:6px">${spark(p.spark, SERIES[p.market])}${p.url ? `<a class="ext" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(t('openOn', { r: rname(state.region), m: mk(p.market) }))}">↗</a>` : ''}</span></div></div></div>`;
+  const d = pct(p.regular_price, p.price_min), meta = [catsText(p.categories), genderText(p.genders)].filter(Boolean);
+  const oth = p.other && p.other.active ? `<i class="dot" style="background:${SERIES[p.other.market]}"></i>${mk(p.other.market)}<b>${money(p.other.price_min, p.currency)}</b>` : '';
+  const open = esc(t('openOn', { r: rname(state.region), m: mk(p.market) }));
+  return `<div class="prod" tabindex="0" data-pid="${esc(p.pid)}" data-m="${p.market}" data-r="${state.region}">
+    <div class="img">${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="">` : ''}${d ? `<span class="off">−${d}%</span>` : ''}<div class="badges">${badges(p)}</div></div>
+    <div class="body">
+      <div class="name">${esc(p.name)}</div>
+      <div class="price"><span class="now">${money(p.price_min, p.currency)}${p.price_max > p.price_min ? '+' : ''}</span>${d ? `<span class="was">${money(p.regular_price, p.currency)}</span>` : ''}</div>
+      ${showOrig(p.currency) ? `<div class="orig">${fmtIn(p.price_min, p.currency)}</div>` : ''}
+      <div class="cat">${p.collection === 'veilance' ? '<span class="tag veil">Veilance</span>' : ''}${meta.map(x => `<span>${esc(x)}</span>`).join('')}</div>
+      ${miniSizes(p)}
+      <div class="foot"><span class="oth">${oth}</span><span class="fx">${spark(p.spark, SERIES[p.market])}${p.url ? `<a class="ext" href="${esc(p.url)}" target="_blank" rel="noopener" title="${open}" aria-label="${open}">${ICO.ext}</a>` : ''}</span></div>
+    </div></div>`;
 }
 
 /* ============================== charts ============================== */
@@ -579,7 +608,7 @@ function renderLog(ev) {
     const d = dp(e), dTxt = e.old_price && e.new_price != null ? `${d > 0 ? '+' : '−'}${Math.abs(Math.round(d * 100))}%` : '–';
     return `<tr class="click" data-pid="${esc(e.pid)}" data-m="${e.market}" data-r="${e.region}">
       <td>${fmtTime(e.ts)}</td>
-      <td class="item"><div class="pc">${e.image ? `<img loading="lazy" src="${esc(e.image)}" alt="">` : ''}<div>${esc(e.pname || e.pid)}</div></div></td>
+      <td class="item"><div class="pc">${e.image ? thumb(e.image) : ''}<div>${esc(e.pname || e.pid)}</div></div></td>
       <td><span class="tag"><i class="dot" style="background:${SERIES[e.market]}"></i>${mk(e.market)}</span></td>
       <td><span class="tag"><i class="dot" style="background:${color}"></i>${t('ev.' + e.type)}</span></td>
       <td>${e.old_price != null ? money(e.old_price, cur) : '–'}</td>
@@ -638,17 +667,20 @@ function renderRegionCards() {
   const base = BASE(), S = {}; (state.ov?.summary || []).forEach(s => { (S[s.region] = S[s.region] || {})[s.market] = s; });
   const idx = regionIndex(state.idxBasis);
   $('#idxCap').textContent = t('idxCap', { base: rname(base), vat: exVat() ? t('idxVat') : '' });
-  const maxIdx = Math.max(...Object.values(idx).filter(Boolean).map(x => x.idx), 100);
-  $('#regionCards').innerHTML = state.meta.regions.filter(r => r.has_data).map(r => {
-    const x = idx[r.code], s = S[r.code] || {}, o = s.outlet, m = s.mainline || {};
+  const maxIdx = Math.max(...Object.values(idx).filter(Boolean).map(x => x.idx), 100) * 1.04;
+  const rank = code => idx[code] ? idx[code].idx : Infinity, at = v => (v / maxIdx * 100).toFixed(1) + '%';
+  // ranked cheapest first; the tick on every bar marks the baseline (100)
+  $('#regionCards').innerHTML = state.meta.regions.filter(r => r.has_data).sort((a, b) => rank(a.code) - rank(b.code)).map(r => {
+    const x = idx[r.code], s = S[r.code] || {}, o = s.outlet, m = s.mainline || {}, isBase = r.code === base;
     const diff = x ? Math.round(x.idx - 100) : null;
-    const vs = r.code === base || diff == null ? '' : t('vsBase', { base: rname(base), v: diff === 0 ? t('equal') : `${Math.abs(diff)}% ${diff < 0 ? t('cheaper') : t('pricier')}` });
-    return `<div class="rcard ${r.code === base ? 'base' : ''}" data-region="${r.code}">
-      <div class="rn"><span>${r.flag || ''}</span>${esc(rname(r.code))}<span class="tag">${r.code === base ? t('baseTag') : r.currency}</span></div>
-      <div class="idx">${x ? Math.round(x.idx) : '–'}<small>${vs}</small></div>
-      <div class="bar" style="width:${x ? Math.round(x.idx / maxIdx * 100) : 0}%"></div>
-      <div class="ln">${o ? t('outletLn', { n: o.total, d: Math.round(o.avg_discount) }) : t('onlyMain')}</div>
-      <div class="ln">${m.total ? t('mainLn', { n: m.total, s: m.discounted }) : ''}</div></div>`;
+    const vs = isBase ? t('baseTag') : diff == null ? '' : diff === 0 ? t('equal') : t('vsBase2', { base: rname(base), v: Math.abs(diff), w: diff < 0 ? t('cheaper') : t('pricier') });
+    const ln = [o ? t('outletLn', { n: o.total, d: Math.round(o.avg_discount) }) : t('onlyMain'), m.total ? t('mainLn', { n: m.total, s: m.discounted }) : ''].filter(Boolean);
+    return `<button class="rrow${isBase ? ' base' : diff != null && diff < 0 ? ' cheap' : ''}" data-region="${r.code}">
+      <span class="rname">${r.flag || ''} ${esc(rname(r.code))}<span class="cur">${r.currency}</span></span>
+      <span class="rbar">${x ? `<i style="width:${at(x.idx)}"></i>` : ''}<b style="left:${at(100)}"></b></span>
+      <span class="rval">${x ? Math.round(x.idx) : '–'}</span>
+      <span class="rvs">${vs}</span>
+      <span class="rln">${esc(ln.join(LANG === 'zh' ? '；' : '; '))}</span></button>`;
   }).join('');
 }
 function renderMatrix() {
@@ -677,16 +709,17 @@ function renderMatrix() {
   $('#cmpCount').textContent = t('inCur', { n: rows.length, c: to });
   $('#cmpTable').innerHTML = `<thead><tr><th class="nm"></th>${regs.map(r => `<th class="${r.code === base ? 'base' : ''}">${r.flag || ''} ${esc(rname(r.code))}</th>`).join('')}<th>${t('cheapest')}</th><th>${t('saveVsBase', { base: rname(base) })}</th></tr></thead><tbody>${rows.slice(0, state.cshown).map(x => {
     const bestCode = Object.keys(x.vals).find(k => x.vals[k] === x.min), open = x.it.p[state.region] ? state.region : bestCode;
-    return `<tr class="click" data-pid="${esc(x.it.pid)}" data-r="${open}"><td class="nm"><div class="pc">${x.it.image ? `<img loading="lazy" src="${esc(x.it.image)}" alt="">` : ''}<div>${esc(x.it.name)}<span class="sub">${esc(catsText(x.it.categories))}</span></div></div></td>
+    return `<tr class="click" data-pid="${esc(x.it.pid)}" data-r="${open}"><td class="nm"><div class="pc">${x.it.image ? thumb(x.it.image) : ''}<div>${esc(x.it.name)}<span class="sub">${esc(catsText(x.it.categories))}</span></div></div></td>
       ${regs.map(r => {
         const v = x.vals[r.code], cls = r.code === base ? 'base' : '';
         if (!v) return `<td class="na ${cls}">–</td>`;
-        const b = cellPick(x.it, r.code, basis, mine), o = basis === 'best' && b.k === 'o' ? ' · O' : '';
+        const b = cellPick(x.it, r.code, basis, mine), o = basis === 'best' && b.k === 'o';
         const keys = b.ch[4], labels = b.ch[3];
-        const szNote = mineActive() ? ' · ' + (keys == null ? t('szUnknown') : hasMine(keys) ? t('mine') : t('notMine')) : '';
+        const szNote = mineActive() ? (keys == null ? t('szUnknown') : hasMine(keys) ? t('mine') : t('notMine')) : '';
         const d = x.base && r.code !== base ? Math.round((v / x.base - 1) * 100) : null;
-        const tip = fmtIn(b.local, r.currency) + (o ? ' · Outlet' : '') + (labels ? ' · ' + t('inStock', { s: labels.map(sizeLabel).join(' ') }) : '');
-        return `<td class="${cls} ${v === x.min && x.n > 1 ? 'best' : ''}" title="${esc(tip)}">${fmtIn(v, to)}<span class="sub">${fmtIn(b.local, r.currency)}${o}${d != null ? ` · ${d > 0 ? '+' : ''}${d}%` : ''}${szNote}</span></td>`;
+        const tip = listJoin([fmtIn(b.local, r.currency), o ? 'Outlet' : '', labels ? t('inStock', { s: labels.map(sizeLabel).join(' ') }) : ''].filter(Boolean));
+        const parts = [fmtIn(b.local, r.currency), o ? 'O' : '', d != null ? `${d > 0 ? '+' : ''}${d}%` : '', szNote].filter(Boolean);
+        return `<td class="${cls} ${v === x.min && x.n > 1 ? 'best' : ''}" title="${esc(tip)}">${fmtIn(v, to)}<span class="sub">${parts.map(q => `<span>${q}</span>`).join('')}</span></td>`;
       }).join('')}
       <td>${esc(rname(bestCode))}</td><td>${x.base && x.base > x.min ? Math.round((1 - x.min / x.base) * 100) + '%' : '–'}</td></tr>`;
   }).join('')}</tbody>`;
@@ -703,17 +736,16 @@ function sizeChips(p, region) {
   return eu + sz.c.map((c, ci) => `<div class="szc"><div class="szn">${esc(c)}${sz.cp[ci] != null ? `<span>${money(sz.cp[ci], p.currency)}</span>` : ''}</div><div class="szl">${
     sz.s.map((l, si) => {
       const v = st[ci + ':' + si] || 0, label = sizeLabel(l);
-      return `<span class="sz s${v}${isMine(sz.k ? sz.k[si] : l) ? ' mine' : ''}" title="${esc(label)} · ${t(v === 2 ? 'dIn' : v === 1 ? 'dLowSt' : 'szOut')}">${esc(label)}</span>`;
+      return `<span class="sz s${v}${isMine(sz.k ? sz.k[si] : l) ? ' mine' : ''}" title="${esc(label)} ${t(v === 2 ? 'dIn' : v === 1 ? 'dLowSt' : 'szOut')}">${esc(label)}</span>`;
     }).join('')}</div></div>`).join('');
 }
 function channelBlock(p, region) {
   const d = pct(p.regular_price, p.price_min);
-  return `<div class="chblock">
-    <div class="chh"><i class="dot" style="background:${SERIES[p.market]}"></i><span class="chname">${p.market === 'outlet' ? 'Outlet' : t('secFull')}</span>
-      <span class="chprice">${money(p.price_min, p.currency)}${p.price_max > p.price_min ? '+' : ''}</span>
-      ${d ? `<span class="was">${money(p.regular_price, p.currency)}</span><span class="tag">−${d}%</span>` : `<span class="tag">${t('atFull')}</span>`}
-      ${p.url ? `<a class="btn" href="${esc(p.url)}" target="_blank" rel="noopener">${t('open')}</a>` : ''}</div>
-    <div class="chmeta">${t('dLow')} ${money(p.lowest, p.currency)}${showOrig(p.currency) ? ` · ${fmtIn(p.price_min, p.currency)}` : ''}${p.sz && p.sizes_at ? ' · ' + t('dUpdated', { ago: ago(p.sizes_at) }) : ''}</div>
+  const meta = [t('dLow') + ' ' + money(p.lowest, p.currency), showOrig(p.currency) ? fmtIn(p.price_min, p.currency) : '', p.sz && p.sizes_at ? t('dUpdated', { ago: ago(p.sizes_at) }) : ''].filter(Boolean);
+  return `<div class="chblock" style="--c:${SERIES[p.market]}">
+    <div class="chh"><span class="chname">${p.market === 'outlet' ? 'Outlet' : t('secFull')}</span>${p.url ? `<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">${t('open')}${ICO.ext}</a>` : ''}</div>
+    <div class="chprice"><b>${money(p.price_min, p.currency)}${p.price_max > p.price_min ? '+' : ''}</b>${d ? `<s>${money(p.regular_price, p.currency)}</s><span class="off">−${d}%</span>` : `<span class="full">${t('atFull')}</span>`}</div>
+    <div class="chmeta">${meta.map(x => `<span>${x}</span>`).join('')}</div>
     ${sizeChips(p, region)}</div>`;
 }
 const sizeKey = () => `<div class="szkey"><span><span class="sz s2">M</span> ${t('dIn')}</span><span><span class="sz s1">M</span> ${t('dLowSt')}</span><span><span class="sz s0">M</span> ${t('szOut')}</span>${mineActive() ? `<span><span class="sz s2 mine">M</span> ${t('szKeyMine')}</span>` : ''}</div>`;
@@ -743,34 +775,38 @@ async function openDetail(pid, market, region) {
       const labels = ch[3], keys = ch[4];
       const sz = labels == null ? '' : !labels.length ? t('soldOut') : mineActive() ? (hasMine(keys) ? '✓ ' + t('mine') : '✗ ' + t('notMine')) : t('nSizes', { n: labels.length });
       return `<div class="rp"><b>${fmtIn(h.price_min, r.currency)}</b>${h.price_min < h.regular_price ? ` <span class="tag">−${pct(h.regular_price, h.price_min)}%</span>` : ''}</div>
-        <span class="sub">≈ ${fmtIn(conv(h.price_min, r.currency, to), to)}${ch[2] ? ` · <a href="${esc(ch[2])}" target="_blank" rel="noopener">↗</a>` : ''}</span>
+        <span class="sub"><span>≈ ${fmtIn(conv(h.price_min, r.currency, to), to)}</span>${ch[2] ? `<a class="extl" href="${esc(ch[2])}" target="_blank" rel="noopener" aria-label="${esc(t('open'))}">${ICO.ext}</a>` : ''}</span>
         ${sz ? `<span class="sub" title="${esc(labels.map(sizeLabel).join(' '))}">${sz}</span>` : ''}`;
     };
     const reg = (L.mainline || L.outlet).regular_price;
     return `<tr><td>${r.flag || ''} ${esc(rname(code))}${code === base ? ` <span class="tag">${t('baseTag')}</span>` : ''}</td><td>${fmtIn(reg, r.currency)}</td><td>${cell(L.outlet, e.o)}</td><td>${cell(L.mainline, e.m)}</td></tr>`;
   }).join('');
-  const links = !here.length && item?.p?.[region] ? [['o', 'outlet'], ['m', 'mainline']].filter(([k]) => item.p[region][k]).map(([k, m]) => `<a class="btn" href="${esc(item.p[region][k][2])}" target="_blank" rel="noopener">${t('openOn', { r: rname(region), m: mk(m) })}</a>`).join('') : '';
+  const links = !here.length && item?.p?.[region] ? [['o', 'outlet'], ['m', 'mainline']].filter(([k]) => item.p[region][k]).map(([k, m]) => `<a class="btn" href="${esc(item.p[region][k][2])}" target="_blank" rel="noopener">${t('openOn', { r: rname(region), m: mk(m) })}${ICO.ext}</a>`).join('') : '';
   const c = t('dRegionCols');
   state.dlg = { hist, region, cur: rCur };
   const dlg = $('#dlg');
   const nav = state.order, oi = state.orderIdx, pos = oi >= 0 && nav.length > 1;
-  const cats = catsText(p0?.categories || item?.categories), coll = (p0?.collection || '') === 'veilance';
-  dlg.innerHTML = `<div class="dnav">${pos ? `<button data-nav="-1" ${oi === 0 ? 'disabled' : ''} title="${t('prev')} (←)">‹</button><span class="pos">${t('ofN', { i: oi + 1, n: nav.length })}</span><button data-nav="1" ${oi === nav.length - 1 ? 'disabled' : ''} title="${t('next')} (→)">›</button>` : ''}<button class="x" aria-label="close">×</button></div><div class="dlg">
-    <div class="hero">${image ? `<img src="${esc(image.replace('w=240', 'w=480').replace('width=240', 'width=480'))}" alt="">` : ''}<div class="links">${links}</div></div>
-    <div><h2>${esc(name)}</h2>
-      <div style="color:var(--text-secondary);font-size:13px">${esc(p0?.short_desc || '')}</div>
-      <div style="color:var(--text-tertiary);font-size:12px;margin-top:2px">${coll ? '<span class="tag veil">Veilance</span> ' : ''}${esc([cats, genderText(p0?.genders || item?.genders), pid].filter(Boolean).join(' · '))}</div>
-      ${here.length ? `<div class="chgrid">${here.map(p => channelBlock(p, region)).join('')}</div>${here.some(p => p.sz) ? sizeKey() : ''}` : ''}
-      <div class="panel-h" style="margin:18px 0 6px"><h4 style="margin:0">${t('dTrend', { r: rname(region), c: rCur })}</h4><div class="spacer"></div>
-        <div class="seg" id="dRangeSeg">${[['7d', 'r7d'], ['30d', 'r30d'], ['90d', 'r90d'], ['1y', 'r1y'], ['all', 'rAll']].map(([k, l]) => `<button data-dr="${k}">${t(l)}</button>`).join('')}</div></div>
-      <div class="legend"><span><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span><i class="dot" style="background:var(--series-2)"></i>${t('mainline')}</span></div>
-      <svg id="chartHist" style="width:100%;height:200px;display:block;overflow:visible"></svg>
-      ${evs.length ? `<div style="margin-top:8px;font-size:12px;color:var(--text-secondary)">${evs.map(e => `${fmtTime(e.ts)}　${mk(e.market)} ${t('ev.' + e.type)}${e.old_price != null && e.new_price != null ? `：${fmtIn(e.old_price, rCur)} → ${fmtIn(e.new_price, rCur)}` : ''}`).join('<br>')}</div>` : ''}
-      <h4>${t('dRegions')}</h4>
-      <div class="scroll" style="max-height:none;margin:0;padding:0"><table class="t rtable"><thead><tr><th>${c[0]}</th><th>${c[1]}</th><th>${c[2]}</th><th>${c[3]}</th></tr></thead><tbody>${regRows}</tbody></table></div>
-    </div></div>`;
+  const coll = (p0?.collection || '') === 'veilance', meta = [catsText(p0?.categories || item?.categories), genderText(p0?.genders || item?.genders)].filter(Boolean);
+  const big = image ? image.replace('w=240', 'w=640').replace('width=240', 'width=640') : '';
+  dlg.innerHTML = `<div class="dhead">${pos ? `<div class="dnav"><button data-nav="-1" ${oi === 0 ? 'disabled' : ''} title="${t('prev')} (←)" aria-label="${t('prev')}">${ICO.prev}</button><span class="pos">${t('ofN', { i: oi + 1, n: nav.length })}</span><button data-nav="1" ${oi === nav.length - 1 ? 'disabled' : ''} title="${t('next')} (→)" aria-label="${t('next')}">${ICO.next}</button></div>` : '<span></span>'}
+      <button class="x" aria-label="${t('close')}" title="${t('close')} (Esc)">${ICO.x}</button></div>
+    <div class="dlg" tabindex="-1" autofocus>
+      <div class="hero"><div class="himg">${big ? `<img src="${esc(big)}" alt="">` : ''}</div>${links ? `<div class="links">${links}</div>` : ''}</div>
+      <div class="dmain">
+        <h2 class="dname">${esc(name)}</h2>
+        ${p0?.short_desc ? `<p class="ddesc">${esc(p0.short_desc)}</p>` : ''}
+        <div class="dmeta">${coll ? '<span class="tag veil">Veilance</span>' : ''}${meta.map(x => `<span>${esc(x)}</span>`).join('')}<span class="pid">${esc(pid)}</span></div>
+        ${here.length ? `<div class="chgrid">${here.map(p => channelBlock(p, region)).join('')}</div>${here.some(p => p.sz) ? sizeKey() : ''}` : ''}
+        <div class="dsec"><div class="panel-h"><h3>${t('dTrend', { r: rname(region), c: rCur })}</h3><span class="spacer"></span>
+          <div class="seg" id="dRangeSeg">${[['7d', 'r7d'], ['30d', 'r30d'], ['90d', 'r90d'], ['1y', 'r1y'], ['all', 'rAll']].map(([k, l]) => `<button data-dr="${k}">${t(l)}</button>`).join('')}</div></div>
+          <div class="legend"><span><i class="dot" style="background:var(--series-1)"></i>Outlet</span><span><i class="dot" style="background:var(--series-2)"></i>${t('mainline')}</span></div>
+          <svg id="chartHist"></svg>
+          ${evs.length ? `<div class="evlist">${evs.map(e => `<div>${fmtTime(e.ts)}　${mk(e.market)} ${t('ev.' + e.type)}${e.old_price != null && e.new_price != null ? `　${fmtIn(e.old_price, rCur)} → <b>${fmtIn(e.new_price, rCur)}</b>` : ''}</div>`).join('')}</div>` : ''}</div>
+        <div class="dsec"><h3>${t('dRegions')}</h3>
+          <div class="scroll" style="max-height:none"><table class="t rtable"><thead><tr><th>${c[0]}</th><th>${c[1]}</th><th>${c[2]}</th><th>${c[3]}</th></tr></thead><tbody>${regRows}</tbody></table></div></div>
+      </div></div>`;
   dlg.querySelector('.x').onclick = () => dlg.close();
-  if (!dlg.open) dlg.showModal();
+  if (!dlg.open) dlg.showModal(); else dlg.querySelector('.dlg').focus();   // stepping re-renders: keep focus inside
   dlg.scrollTop = 0;
   renderDetailChart();
 }
@@ -803,10 +839,16 @@ addEventListener('popstate', () => {
   if (h.rg) state.range = h.rg;
   if (h.v && h.v !== state.view) setView(h.v, false); else rerenderAll();
 });
-/* theme: light / dark / follow the system */
+/* theme: follow the system, light or dark; one button steps through them */
+const THEMES = ['', 'light', 'dark'], THEME_NAME = { '': 'themeAuto', light: 'themeLight', dark: 'themeDark' };
 function renderTheme() {
-  const cur = localStorage.theme || '';
-  $('#themeSeg').innerHTML = [['light', '☀'], ['dark', '☾'], ['', 'A']].map(([k, icon]) => `<button data-theme-set="${k}" class="${cur === k ? 'on' : ''}" title="${t({ light: 'themeLight', dark: 'themeDark', '': 'themeAuto' }[k])}">${icon}</button>`).join('');
+  const cur = localStorage.theme || '', next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length], b = $('#themeBtn');
+  b.innerHTML = ICO['theme_' + (cur || 'auto')] || ICO.theme_auto;
+  b.dataset.themeSet = next;
+  b.title = t('themeNow', { a: t(THEME_NAME[cur] || 'themeAuto'), b: t(THEME_NAME[next]) });
+  b.setAttribute('aria-label', b.title);
+  const l = $('#langBtn'), other = LANG === 'zh' ? 'en' : 'zh';
+  l.dataset.lang = other; l.textContent = other === 'en' ? 'EN' : '中文'; l.title = other === 'en' ? 'English' : '切换到中文';
 }
 function goKpi(go) {
   const [kind, arg] = go.split(':');
@@ -875,7 +917,7 @@ document.addEventListener('click', e => {
   if ((el = e.target.closest('[data-b]'))) { state.basis = el.dataset.b; state.cshown = 80; renderMatrix(); return; }
   if ((el = e.target.closest('[data-ib]'))) { state.idxBasis = el.dataset.ib; renderRegionCards(); return; }
   if ((el = e.target.closest('[data-cg]'))) { state.cgender = el.dataset.cg; state.cshown = 80; renderMatrix(); return; }
-  if ((el = e.target.closest('.rcard[data-region]'))) { state.view = 'region'; setRegion(el.dataset.region); return; }
+  if ((el = e.target.closest('.rrow[data-region]'))) { state.view = 'region'; setRegion(el.dataset.region); return; }
   if ((el = e.target.closest('.toggle'))) {
     el.classList.toggle('on');
     if (el.id === 'feedAll') { state.feedAll = el.classList.contains('on'); loadRegion(); }
@@ -896,6 +938,7 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeSizePop();
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+  if ((e.key === 'Enter' || e.key === ' ') && !typing && document.activeElement?.matches?.('.prod[data-pid]')) { e.preventDefault(); document.activeElement.click(); return; }
   if ($('#dlg').open && !typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); stepDetail(e.key === 'ArrowLeft' ? -1 : 1); return; }
   if (e.key === '/' && !typing && !$('#dlg').open) {
     const box = { region: '#q', trends: '#lq', compare: '#cq' }[state.view];
@@ -922,8 +965,8 @@ $('#collectBtn').onclick = async () => {
   $('#collectBtn').disabled = true; $('#collectState').textContent = t('collecting');
   const poll = setInterval(async () => { const m = await api('meta'); if (!m.collector.running) { clearInterval(poll); load(); } }, 5000);
 };
-function syncCtrlHeight() {  // the product toolbar sticks right below the (sticky) global controls
-  const c = $('.controls'), sticky = getComputedStyle(c).position === 'sticky';
+function syncCtrlHeight() {  // the product toolbar sticks right below the (sticky) header
+  const c = $('.top'), sticky = getComputedStyle(c).position === 'sticky';
   document.documentElement.style.setProperty('--ctrl-h', (sticky ? c.offsetHeight : 0) + 'px');
 }
 addEventListener('resize', () => { syncCtrlHeight(); if (state.view === 'trends') renderTrends(); if ($('#dlg').open) renderDetailChart(); });

@@ -192,7 +192,8 @@ h3 { margin: 0; font-size: 15px; font-weight: 650; }
 .minisz span { font-size: 10.5px; line-height: 16px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line-strong); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .minisz span.low { border-style: dashed; }
 .minisz span.mine { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
-.minisz span.more, .minisz span.none { border-color: transparent; color: var(--text-tertiary); }
+/* "+N" badge: not .more, which the "show more" button area uses (it adds a top margin and stretched the chip row) */
+.minisz span.plus, .minisz span.none { border-color: transparent; color: var(--text-tertiary); }
 .prod .foot { display: flex; justify-content: space-between; align-items: end; margin-top: auto; padding-top: 6px; font-size: 11.5px; color: var(--text-secondary); }
 .spark { width: 70px; height: 22px; }
 .more { text-align: center; margin-top: 16px; }
@@ -260,9 +261,10 @@ dialog::backdrop { background: rgba(0,0,0,.45); backdrop-filter: blur(2px); }
 .chh .was { color: var(--text-tertiary); text-decoration: line-through; font-size: 12.5px; }
 .chh .btn { padding: 4px 10px; font-size: 12px; margin-left: auto; }
 .chmeta { font-size: 12px; color: var(--text-tertiary); margin: 3px 0 6px; }
-.szc { display: grid; grid-template-columns: minmax(84px, 128px) minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); align-items: start; }
-.szn { font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
-.szn span { display: block; color: var(--text-tertiary); font-size: 11.5px; }
+/* colour name sits above its chips, so the chips get the block's full width (about 9 sizes per row) */
+.szc { padding: 7px 0; border-top: 1px solid var(--line); }
+.szn { font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; margin-bottom: 5px; display: flex; gap: 8px; align-items: baseline; }
+.szn span { color: var(--text-tertiary); font-size: 11.5px; }
 .szl { display: flex; flex-wrap: wrap; gap: 4px; }
 .sz { min-width: 34px; text-align: center; font-size: 11.5px; line-height: 18px; padding: 1px 5px; border-radius: 6px; border: 1px solid var(--line-strong);
   font-variant-numeric: tabular-nums; color: var(--text-primary); }
@@ -305,7 +307,6 @@ table.sizegrid td.mine { background: var(--surface-2); }
   .evc { flex-basis: 230px; }
   .sections { grid-template-columns: 1fr 1fr; gap: 8px; }
   .secbtn { padding: 10px 12px; gap: 8px; flex-wrap: wrap; } .secbtn .sn { font-size: 14px; } .secbtn .sd { display: none; } .secbtn .sc { font-size: 20px; }
-  .szc { grid-template-columns: 1fr; gap: 4px; }
   dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
   .dlg { grid-template-columns: 1fr; gap: 14px; padding: 56px 14px 24px; }
   .dlg .hero { display: flex; gap: 12px; align-items: flex-start; }

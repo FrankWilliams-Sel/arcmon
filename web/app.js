@@ -360,7 +360,7 @@ function miniSizes(p) {
   const items = p.in_sizes.map((l, i) => ({ l, mine: isMine(p.in_keys[i]), low: low.has(l) }));
   const shown = items.slice(0, max);
   items.slice(max).forEach(x => { if (x.mine) shown.push(x); });  // never hide a size you picked
-  return `<div class="minisz">${shown.map(x => `<span class="${x.mine ? 'mine' : ''}${x.low ? ' low' : ''}" title="${x.low ? t('dLowSt') : ''}">${esc(sizeLabel(x.l))}</span>`).join('')}${items.length > shown.length ? `<span class="more">+${items.length - shown.length}</span>` : ''}</div>`;
+  return `<div class="minisz">${shown.map(x => `<span class="${x.mine ? 'mine' : ''}${x.low ? ' low' : ''}" title="${x.low ? t('dLowSt') : ''}">${esc(sizeLabel(x.l))}</span>`).join('')}${items.length > shown.length ? `<span class="plus">+${items.length - shown.length}</span>` : ''}</div>`;
 }
 function card(p) {
   const d = pct(p.regular_price, p.price_min);
@@ -530,7 +530,7 @@ function renderTrends() {
   const drops = ev.filter(e => ['drop', 'markdown'].includes(e.type) && e.old_price);
   const pcts = drops.map(e => (e.old_price - e.new_price) / e.old_price * 100);
   $('#tKpis').innerHTML = kpiHTML([
-    { label: t('tDrops'), value: drops.length, sub: t('tDropsSub', { a: cnt(['drop', 'markdown'], 'outlet'), b: cnt(['drop', 'markdown'], 'mainline') }) },
+    { label: t('tDrops'), value: drops.length, sub: ch === 'all' ? t('tDropsSub', { a: cnt(['drop', 'markdown'], 'outlet'), b: cnt(['drop', 'markdown'], 'mainline') }) : '' },
     { label: t('tAvgDrop'), value: pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) + '%' : '–', sub: pcts.length ? t('tAvgDropSub', { d: Math.round(Math.max(...pcts)) }) : '' },
     { label: t('tNew'), value: cnt(['new', 'back']), sub: t('tNewSub', { a: cnt(['new']), b: cnt(['back']) }) },
     { label: t('tGone'), value: cnt(['gone']) },

@@ -3,18 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>始祖鸟价格监控 · Arc'teryx Price Monitor</title>
+<title>始祖鸟价格监控 by selim</title>
+<script>document.documentElement.dataset.theme = localStorage.theme || '';</script>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div id="loadbar"></div>
 <div class="wrap">
   <header class="appbar">
     <div class="logo">A</div>
     <div>
-      <div class="title" data-i18n="title"></div>
+      <div class="title"><span data-i18n="title"></span><span class="by">by selim</span></div>
       <div class="status" id="status"></div>
     </div>
     <div class="spacer"></div>
+    <div class="seg" id="themeSeg"></div>
     <div class="seg" id="langSeg"><button data-lang="zh">中文</button><button data-lang="en">EN</button></div>
     <span class="status" id="collectState"></span>
     <button class="btn primary" id="collectBtn"></button>
@@ -45,23 +48,28 @@
       </div>
       <div class="strip-row" id="feed"></div>
     </section>
-    <section class="card">
-      <div class="panel-h">
-        <div class="seg" id="tabs"></div>
-        <div class="spacer"></div>
-        <span class="count" id="prodCount"></span>
+    <section class="card" id="prodCard">
+      <div class="ptools">
+        <div class="panel-h">
+          <div class="seg" id="tabs"></div>
+          <div class="spacer"></div>
+          <button class="btn ghost" id="clearFilters" data-i18n="clearFilters" hidden></button>
+          <span class="count" id="prodCount"></span>
+        </div>
+        <div class="filters">
+          <div class="search"><input class="inp" type="search" id="q"></div>
+          <div class="seg" id="genderSeg"></div>
+          <button class="sizebtn" data-sizepick><span class="val"></span><span class="caret">▼</span></button>
+          <select class="sel" id="minDisc"></select>
+          <select class="sel" id="sort"></select>
+          <button class="toggle" id="onlyLow" data-i18n="onlyLow"></button>
+          <button class="toggle" id="onlyNew" data-i18n="onlyNew"></button>
+        </div>
+        <div class="cats" id="cats"></div>
       </div>
-      <div class="filters">
-        <div class="search"><input class="inp" type="search" id="q"></div>
-        <div class="seg" id="genderSeg"></div>
-        <button class="sizebtn" data-sizepick><span class="val"></span><span class="caret">▼</span></button>
-        <select class="sel" id="sort"></select>
-        <button class="toggle" id="onlyLow" data-i18n="onlyLow"></button>
-        <button class="toggle" id="onlyNew" data-i18n="onlyNew"></button>
-      </div>
-      <div class="cats" id="cats"></div>
       <div class="cap size-note" data-i18n="sizeNote" hidden></div>
       <div id="list"></div>
+      <div id="sentinel"></div>
       <div class="more"><button class="btn" id="moreBtn" hidden></button></div>
     </section>
   </div>
@@ -135,8 +143,9 @@
       <div class="more"><button class="btn" id="cmpMore" hidden></button></div>
     </section>
   </div>
-  <footer class="foot-note" data-i18n="footer"></footer>
+  <footer class="foot-note"><span data-i18n="footer"></span><br><span data-i18n="kbd"></span> · <b class="by-foot">by selim</b></footer>
 </div>
+<button class="totop" id="toTop" hidden>↑</button>
 
 <div class="pop" id="sizePop" hidden></div>
 <div class="tip" id="tip"></div>

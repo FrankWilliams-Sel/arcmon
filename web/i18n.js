@@ -3,6 +3,9 @@
 const I18N = {
   zh: {
     title: '始祖鸟价格监控', viewRegion: '商品监控', viewTrends: '趋势', viewCompare: '跨区比价', region: '区域', currency: '货币',
+    themeLight: '浅色', themeDark: '深色', themeAuto: '跟随系统', clearFilters: '清除筛选', toTop: '回到顶部',
+    discAny: '折扣：不限', discMin: '≥ {d}% off', prev: '上一个', next: '下一个', ofN: '{i} / {n}',
+    kbd: '快捷键：/ 搜索 · ← → 上一个 / 下一个商品 · Esc 关闭', kpiGo: '点击查看',
     sizeAll: '尺码：全部', sizeBtn: '尺码：{s}', sizeNote: '已按尺码筛选：只显示有你尺码的商品（原价主线没有尺码数据，不受筛选影响）。',
     sizeNoteCmp: '已按尺码筛选：缺你尺码的区域不参与比较（原价主线没有尺码数据，标「码?」）。', stripTitle: '最新动态', fullLog: '完整记录 →',
     local: '当地', mainline: '主线', collect: '立即采集', collectGH: '在 GitHub 手动采集 ↗', collecting: '采集中…（全部区域约 10 分钟）',
@@ -51,6 +54,9 @@ const I18N = {
   },
   en: {
     title: "Arc'teryx Price Monitor", viewRegion: 'Products', viewTrends: 'Trends', viewCompare: 'Compare regions', region: 'Region', currency: 'Currency',
+    themeLight: 'Light', themeDark: 'Dark', themeAuto: 'System', clearFilters: 'Clear filters', toTop: 'Back to top',
+    discAny: 'Discount: any', discMin: '≥ {d}% off', prev: 'Previous', next: 'Next', ofN: '{i} / {n}',
+    kbd: 'Shortcuts: / search · ← → previous / next item · Esc close', kpiGo: 'Click to view',
     sizeAll: 'Size: all', sizeBtn: 'Size: {s}', sizeNote: 'Filtered by size: only items with your size in stock (full-price mainline has no size data and is not filtered).',
     sizeNoteCmp: 'Filtered by size: regions without your size are left out (full-price mainline has no size data and shows “size?”).', stripTitle: 'Latest activity', fullLog: 'Full log →',
     local: 'Local', mainline: 'Mainline', collect: 'Collect now', collectGH: 'Run on GitHub ↗', collecting: 'Collecting… (~10 min for all regions)',

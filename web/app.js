@@ -5,7 +5,7 @@ const state = { meta: null, ov: null, products: [], events: [], cmp: null, chang
   cur: localStorage.cur || 'CAD', sizes: JSON.parse(localStorage.mySizes || '[]'), tab: 'outlet', autoTab: true,
   gender: '', cat: '', sort: 'disc', feed: 'all', feedAll: false, shown: 60, cshown: 80,
   cgender: '', basis: 'best', idxBasis: 'r', range: localStorage.range || '30d', act: 'drop', logType: 'price', lsort: 'time', lshown: 100, dlg: null,
-  dRange: 'all' };
+  dRange: 'all', minDisc: 0, order: [], orderIdx: -1 };
 const SERIES = { outlet: 'var(--series-1)', mainline: 'var(--series-2)' };
 const SYM = { USD: 'US$', CAD: 'C$', GBP: '£', EUR: '€', CHF: 'CHF ', AUD: 'A$', JPY: 'JP¥', CNY: '¥' };
 const SUFFIX = { SEK: ' kr', NOK: ' kr', DKK: ' kr', PLN: ' zł' };
@@ -69,7 +69,13 @@ const mineActive = () => state.sizes.length > 0;
 
 /* data access: live server API, or static files written by `arcmon export` (GitHub Pages) */
 const STATIC = window.ARCMON_STATIC;
-function api(kind, arg) {
+let pending = 0;
+function track(promise) {  // thin progress bar at the top while any data request is in flight
+  pending++; $('#loadbar').classList.add('on');
+  return promise.finally(() => { if (--pending === 0) $('#loadbar').classList.remove('on'); });
+}
+function api(kind, arg) { return track(apiRaw(kind, arg)); }
+function apiRaw(kind, arg) {
   if (!STATIC) return getJSON({ meta: '/api/meta', overview: '/api/overview?region=' + arg, products: '/api/products?region=' + arg,
     events: '/api/events?days=60&region=' + arg, changes: '/api/changes?region=' + arg, compare: '/api/compare',
     history: '/api/history?pid=' + encodeURIComponent(arg) }[kind]);
@@ -83,8 +89,11 @@ const actionsURL = () => STATIC && STATIC.repo ? `https://github.com/${STATIC.re
 /* ============================== loading ============================== */
 async function load() {
   state.meta = await api('meta');
-  const saved = localStorage.region2;
+  const h = readHash(), saved = h.r || localStorage.region2;
   state.region = state.meta.regions.some(r => r.code === saved && r.has_data) ? saved : BASE();
+  if (['region', 'trends', 'compare'].includes(h.v)) state.view = h.v;
+  if (h.t) { state.tab = h.t; state.autoTab = false; }
+  if (h.rg && (DUR[h.rg] || ['all', 'custom'].includes(h.rg))) state.range = h.rg;
   state.changes = null;
   applyI18n();
   await Promise.all([loadRegion(), loadCompare()]);
@@ -109,10 +118,12 @@ async function loadCompare() { state.cmp = await api('compare'); renderSizeButto
 /* ============================== chrome ============================== */
 function applyI18n() {
   document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : 'en';
-  document.title = t('title') + (LANG === 'zh' ? " · Arc'teryx Price Monitor" : '');
+  document.title = t('title') + ' by selim';
+  $('#minDisc').innerHTML = [0, 30, 50, 70].map(d => `<option value="${d}" ${state.minDisc === d ? 'selected' : ''}>${d ? t('discMin', { d }) : t('discAny')}</option>`).join('');
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   ['#q', '#cq', '#lq'].forEach(s => { $(s).placeholder = t('search'); });
   document.querySelectorAll('#langSeg button').forEach(b => b.classList.toggle('on', b.dataset.lang === LANG));
+  renderTheme();
   renderChrome();
 }
 function renderChrome() {
@@ -221,19 +232,19 @@ function renderBanner() {
 function renderKpis() {
   const L = state.ov.latest, w = state.ov.week, o = L.outlet, m = L.mainline || {};
   const tiles = [
-    o ? { label: t('kOutlet'), value: o.total, sub: t('kOutletSub', { d: Math.round(o.max_discount || 0) }) } : { label: 'Outlet', value: '–', sub: t('kNoOutlet') },
-    o ? { label: t('kAvg'), value: Math.round(o.avg_discount) + '%', sub: t('kAvgSub') } : { label: t('kMainTotal'), value: m.total ?? '–', sub: '' },
-    { label: t('kSale'), value: m.discounted ?? '–', sub: m.total ? t('kSaleSub', { n: m.total, d: Math.round(m.avg_discount || 0) }) : '' },
-    { label: t('kNew'), value: (w.new || 0) + (w.back || 0), sub: t('kNewSub', { a: w.new || 0, b: w.back || 0 }) },
-    { label: t('kDrop'), value: (w.drop || 0) + (w.markdown || 0), sub: t('kDropSub', { a: w.drop || 0, b: w.markdown || 0 }) },
+    o ? { label: t('kOutlet'), value: o.total, sub: t('kOutletSub', { d: Math.round(o.max_discount || 0) }), go: 'tab:outlet' } : { label: 'Outlet', value: '–', sub: t('kNoOutlet') },
+    o ? { label: t('kAvg'), value: Math.round(o.avg_discount) + '%', sub: t('kAvgSub'), go: 'tab:outlet' } : { label: t('kMainTotal'), value: m.total ?? '–', sub: '', go: 'tab:mainline' },
+    { label: t('kSale'), value: m.discounted ?? '–', sub: m.total ? t('kSaleSub', { n: m.total, d: Math.round(m.avg_discount || 0) }) : '', go: 'tab:mainline_sale' },
+    { label: t('kNew'), value: (w.new || 0) + (w.back || 0), sub: t('kNewSub', { a: w.new || 0, b: w.back || 0 }), go: 'log:new' },
+    { label: t('kDrop'), value: (w.drop || 0) + (w.markdown || 0), sub: t('kDropSub', { a: w.drop || 0, b: w.markdown || 0 }), go: 'log:drop' },
   ];
   if (mineActive() && o) {
     const outl = state.products.filter(p => p.active && p.market === 'outlet');
-    tiles.splice(1, 0, { label: t('kMine'), value: outl.filter(p => hasMine(p.in_keys)).length, sub: t('kMineSub', { n: outl.length }), hl: true });
+    tiles.splice(1, 0, { label: t('kMine'), value: outl.filter(p => hasMine(p.in_keys)).length, sub: t('kMineSub', { n: outl.length }), hl: true, go: 'tab:outlet' });
   }
   $('#kpis').innerHTML = kpiHTML(tiles);
 }
-const kpiHTML = tiles => tiles.map(x => `<div class="card kpi ${x.hl ? 'hl' : ''}"><div class="label">${x.label}</div><div class="value">${x.value}</div><div class="sub">${x.sub || ''}</div></div>`).join('');
+const kpiHTML = tiles => tiles.map(x => `<div class="card kpi ${x.hl ? 'hl' : ''} ${x.go ? 'click' : ''}" ${x.go ? `data-kpi="${x.go}" title="${t('kpiGo')}"` : ''}><div class="label">${x.label}</div><div class="value">${x.value}</div><div class="sub">${x.sub || ''}</div></div>`).join('');
 
 /* ---------- activity feed ---------- */
 const EVC = { new: ['＋', 'var(--series-1)'], back: ['↺', 'var(--series-1)'], drop: ['↓', 'var(--good)'], markdown: ['↓', 'var(--good)'], raise: ['↑', 'var(--critical)'],
@@ -282,9 +293,11 @@ function renderList() {
   $('#sort').innerHTML = sorts.map(([k, l]) => `<option value="${k}" ${state.sort === k ? 'selected' : ''}>${t(l)}</option>`).join('');
 
   const q = $('#q').value.trim().toLowerCase(), mine = mineActive();
-  const low = $('#onlyLow').classList.contains('on'), nw = $('#onlyNew').classList.contains('on');
+  const low = $('#onlyLow').classList.contains('on'), nw = $('#onlyNew').classList.contains('on'), md = state.minDisc;
+  $('#clearFilters').hidden = !(q || state.gender || state.cat || low || nw || md);
   const base = tabRows(state.tab).filter(p => (!q || (p.name || '').toLowerCase().includes(q) || p.pid.toLowerCase() === q)
-    && (!state.gender || (p.genders || '').split(',').includes(state.gender)) && (!low || atLow(p)) && (!nw || isNewItem(p)) && (!mine || p.in_keys == null || hasMine(p.in_keys)));
+    && (!state.gender || (p.genders || '').split(',').includes(state.gender)) && (!low || atLow(p)) && (!nw || isNewItem(p))
+    && (!md || pct(p.regular_price, p.price_min) >= md) && (!mine || p.in_keys == null || hasMine(p.in_keys)));
   const counts = {}; base.forEach(p => (p.categories || '').split(',').filter(Boolean).forEach(c => { counts[c] = (counts[c] || 0) + 1; }));
   if (state.cat && !counts[state.cat]) counts[state.cat] = 0;
   $('#cats').innerHTML = `<button class="pill ${!state.cat ? 'on' : ''}" data-c="">${t('allCats')}<span class="n">${base.length}</span></button>`
@@ -295,7 +308,10 @@ function renderList() {
     price: (a, b) => a.price_min - b.price_min, price_desc: (a, b) => b.price_min - a.price_min,
     newest: (a, b) => (b.first_seen_at || '').localeCompare(a.first_seen_at || '') || (b.site_new - a.site_new), recent: (a, b) => ts(b) - ts(a) }[state.sort]);
   $('#prodCount').textContent = t('items', { n: list.length });
-  if (!list.length) { $('#list').innerHTML = `<div class="empty">${t('noMatch')}</div>`; $('#moreBtn').hidden = true; return; }
+  if (!list.length) {
+    $('#list').innerHTML = `<div class="empty">${t('noMatch')}${$('#clearFilters').hidden ? '' : `<br><button class="btn" data-clear>${t('clearFilters')}</button>`}</div>`;
+    $('#moreBtn').hidden = true; return;
+  }
   const shown = list.slice(0, state.shown);
   if (state.tab === 'pair') {
     const c = t('pairCols');
@@ -344,7 +360,8 @@ function card(p) {
     <div class="body"><div class="name">${esc(p.name)}</div><div class="cat">${esc(catsText(p.categories))}${p.genders ? ' · ' + esc(genderText(p.genders)) : ''}</div>
     <div class="price"><span class="now">${money(p.price_min, p.currency)}${p.price_max > p.price_min ? '+' : ''}</span>${d ? `<span class="was">${money(p.regular_price, p.currency)}</span>` : ''}${showOrig(p.currency) ? `<span class="orig">${fmtIn(p.price_min, p.currency)}</span>` : ''}</div>
     ${miniSizes(p)}
-    <div class="foot"><span>${p.other && p.other.active ? `${mk(p.other.market)} ${money(p.other.price_min, p.currency)}` : ''}</span>${spark(p.spark, SERIES[p.market])}</div></div></div>`;
+    <div class="foot"><span>${p.other && p.other.active ? `${mk(p.other.market)} ${money(p.other.price_min, p.currency)}` : ''}</span>
+      <span style="display:flex;align-items:center;gap:6px">${spark(p.spark, SERIES[p.market])}${p.url ? `<a class="ext" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(t('openOn', { r: rname(state.region), m: mk(p.market) }))}">↗</a>` : ''}</span></div></div></div>`;
 }
 
 /* ============================== charts ============================== */
@@ -702,7 +719,8 @@ async function openDetail(pid, market, region) {
   const c = t('dRegionCols');
   state.dlg = { hist, region, cur: rCur };
   const dlg = $('#dlg');
-  dlg.innerHTML = `<button class="x" aria-label="close">×</button><div class="dlg">
+  const nav = state.order, oi = state.orderIdx, pos = oi >= 0 && nav.length > 1;
+  dlg.innerHTML = `<div class="dnav">${pos ? `<button data-nav="-1" ${oi === 0 ? 'disabled' : ''} title="${t('prev')} (←)">‹</button><span class="pos">${t('ofN', { i: oi + 1, n: nav.length })}</span><button data-nav="1" ${oi === nav.length - 1 ? 'disabled' : ''} title="${t('next')} (→)">›</button>` : ''}<button class="x" aria-label="close">×</button></div><div class="dlg">
     <div class="hero">${image ? `<img src="${esc(image.replace('w=240', 'w=480').replace('width=240', 'width=480'))}" alt="">` : ''}<div class="links">${links}</div></div>
     <div><h2>${esc(name)}</h2>
       <div style="color:var(--text-secondary);font-size:13px">${esc(p?.short_desc || '')}</div>
@@ -722,7 +740,8 @@ async function openDetail(pid, market, region) {
       <div class="scroll" style="max-height:none;margin:0;padding:0"><table class="t"><thead><tr><th>${c[0]}</th><th>${c[1]}</th><th>${c[2]}</th><th>${c[3]}</th></tr></thead><tbody>${regRows}</tbody></table></div>
     </div></div>`;
   dlg.querySelector('.x').onclick = () => dlg.close();
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
   renderDetailChart();
 }
 
@@ -730,17 +749,68 @@ async function openDetail(pid, market, region) {
 function rerenderAll() { renderChrome(); renderBanner(); renderRegionView(); renderTrends(); renderCompareView(); }
 function setRegion(code) {
   state.region = localStorage.region2 = code; state.shown = 60; state.autoTab = true; state.cat = ''; state.lshown = 100;
-  renderChrome(); loadRegion();
+  renderChrome(); loadRegion(); writeHash();
 }
-function setView(v) {
+function setView(v, push = true) {
   state.view = v; renderChrome(); renderBanner();
   if (v === 'region') renderRegionView(); else if (v === 'trends') showTrends(); else renderCompareView();
+  writeHash(push);
+}
+/* URL hash keeps view / region / tab / range: shareable links, working back button */
+function readHash() { return Object.fromEntries(new URLSearchParams(location.hash.slice(1))); }
+function writeHash(push = false) {
+  if (!state.meta) return;
+  const h = new URLSearchParams({ v: state.view, r: state.region });
+  if (state.view === 'region') h.set('t', state.tab);
+  if (state.view === 'trends') h.set('rg', state.range);
+  const url = '#' + h.toString();
+  if (url !== location.hash) history[push ? 'pushState' : 'replaceState'](null, '', url);
+}
+addEventListener('popstate', () => {
+  const h = readHash();
+  if (h.r && h.r !== state.region && R(h.r).has_data) { state.region = h.r; state.autoTab = !h.t; loadRegion(); }
+  if (h.t) state.tab = h.t;
+  if (h.rg) state.range = h.rg;
+  if (h.v && h.v !== state.view) setView(h.v, false); else rerenderAll();
+});
+/* theme: light / dark / follow the system */
+function renderTheme() {
+  const cur = localStorage.theme || '';
+  $('#themeSeg').innerHTML = [['light', '☀'], ['dark', '☾'], ['', 'A']].map(([k, icon]) => `<button data-theme-set="${k}" class="${cur === k ? 'on' : ''}" title="${t({ light: 'themeLight', dark: 'themeDark', '': 'themeAuto' }[k])}">${icon}</button>`).join('');
+}
+function goKpi(go) {
+  const [kind, arg] = go.split(':');
+  if (kind === 'tab') {
+    state.tab = arg; state.cat = ''; state.shown = 60; renderList(); writeHash();
+    $('#prodCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else {  // log:new / log:drop -> Trends, last 7 days, that change type
+    state.range = '7d'; state.logType = arg; state.lshown = 100;
+    setView('trends');
+    setTimeout(() => $('#logCard').scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+  }
+}
+function clearFilters() {
+  $('#q').value = ''; state.gender = ''; state.cat = ''; state.minDisc = 0; $('#minDisc').value = '0';
+  ['#onlyLow', '#onlyNew'].forEach(x => $(x).classList.remove('on'));
+  state.shown = 60; renderList();
+}
+function stepDetail(d) {
+  const i = state.orderIdx + d, o = state.order[i];
+  if (!o) return;
+  state.orderIdx = i; openDetail(o.pid, o.m, o.r);
 }
 document.addEventListener('click', e => {
   if (!$('#sizePop').hidden && !e.target.closest('#sizePop') && !e.target.closest('[data-sizepick]')) closeSizePop();
   if (e.target.closest('a')) return;
   let el;
   if ((el = e.target.closest('[data-lang]'))) { LANG = localStorage.lang = el.dataset.lang; applyI18n(); rerenderAll(); return; }
+  if ((el = e.target.closest('[data-theme-set]'))) {
+    localStorage.theme = el.dataset.themeSet; document.documentElement.dataset.theme = el.dataset.themeSet;
+    renderTheme(); if (state.view === 'trends') renderTrends(); return;
+  }
+  if ((el = e.target.closest('[data-kpi]'))) { goKpi(el.dataset.kpi); return; }
+  if ((el = e.target.closest('[data-nav]'))) { stepDetail(+el.dataset.nav); return; }
+  if (e.target.closest('#clearFilters, [data-clear]')) { clearFilters(); return; }
   if ((el = e.target.closest('[data-v]'))) {
     setView(el.dataset.v);
     if (el.closest('.strip')) setTimeout(() => $('#logCard').scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
@@ -753,13 +823,13 @@ document.addEventListener('click', e => {
   if (e.target.closest('#sizeClear')) { setSizes([]); renderSizePop(); return; }
   if (e.target.closest('#sizeDone')) { closeSizePop(); return; }
   if ((el = e.target.closest('[data-f]'))) { state.feed = el.dataset.f; renderFeed(); return; }
-  if ((el = e.target.closest('[data-t]'))) { state.tab = el.dataset.t; state.shown = 60; state.cat = ''; renderList(); return; }
+  if ((el = e.target.closest('[data-t]'))) { state.tab = el.dataset.t; state.shown = 60; state.cat = ''; renderList(); writeHash(); return; }
   if ((el = e.target.closest('[data-g]'))) { state.gender = el.dataset.g; state.shown = 60; renderList(); return; }
   if ((el = e.target.closest('[data-c]'))) { state.cat = el.dataset.c; state.shown = 60; renderList(); return; }
   if ((el = e.target.closest('[data-rg]'))) {
     state.range = localStorage.range = el.dataset.rg;
     if (state.range === 'custom' && !$('#rFrom').value) { $('#rFrom').value = ymd(Date.now() - DUR['30d']); $('#rTo').value = ymd(Date.now()); }
-    state.lshown = 100; renderTrends(); return;
+    state.lshown = 100; renderTrends(); writeHash(); return;
   }
   if ((el = e.target.closest('[data-act]'))) { state.act = el.dataset.act; renderTrends(); return; }
   if ((el = e.target.closest('[data-lt]'))) { state.logType = el.dataset.lt; state.lshown = 100; renderTrends(); return; }
@@ -776,13 +846,29 @@ document.addEventListener('click', e => {
     else { state.cshown = 80; renderMatrix(); }
     return;
   }
-  if ((el = e.target.closest('[data-pid]'))) { openDetail(el.dataset.pid, el.dataset.m, el.dataset.r); return; }
+  if ((el = e.target.closest('[data-pid]'))) {
+    // remember the list the item came from, so ‹ › and ← → can step through it
+    const sibs = [...el.parentElement.querySelectorAll(':scope > [data-pid]')];
+    state.order = sibs.map(x => ({ pid: x.dataset.pid, m: x.dataset.m, r: x.dataset.r }));
+    state.orderIdx = sibs.indexOf(el);
+    openDetail(el.dataset.pid, el.dataset.m, el.dataset.r); return;
+  }
   const dlg = $('#dlg'); if (e.target === dlg) dlg.close();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSizePop(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeSizePop();
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
+  if ($('#dlg').open && !typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); stepDetail(e.key === 'ArrowLeft' ? -1 : 1); return; }
+  if (e.key === '/' && !typing && !$('#dlg').open) {
+    const box = { region: '#q', trends: '#lq', compare: '#cq' }[state.view];
+    e.preventDefault(); $(box).focus(); $(box).select();
+  }
+});
 addEventListener('scroll', closeSizePop, { passive: true });
 $('#region').addEventListener('change', e => setRegion(e.target.value));
-$('#q').addEventListener('input', () => { state.shown = 60; renderList(); });
+let qTimer;
+$('#q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.shown = 60; renderList(); }, 120); });
+$('#minDisc').addEventListener('change', e => { state.minDisc = +e.target.value; state.shown = 60; renderList(); });
 $('#sort').addEventListener('change', e => { state.sort = e.target.value; renderList(); });
 ['#cq', '#ccat', '#csort'].forEach(s => $(s).addEventListener('input', () => { state.cshown = 80; renderMatrix(); }));
 ['#rFrom', '#rTo'].forEach(s => $(s).addEventListener('change', () => { state.lshown = 100; renderTrends(); }));
@@ -798,5 +884,16 @@ $('#collectBtn').onclick = async () => {
   $('#collectBtn').disabled = true; $('#collectState').textContent = t('collecting');
   const poll = setInterval(async () => { const m = await api('meta'); if (!m.collector.running) { clearInterval(poll); load(); } }, 5000);
 };
-addEventListener('resize', () => { if (state.view === 'trends') renderTrends(); if ($('#dlg').open) renderDetailChart(); });
-load();
+function syncCtrlHeight() {  // the product toolbar sticks right below the (sticky) global controls
+  const c = $('.controls'), sticky = getComputedStyle(c).position === 'sticky';
+  document.documentElement.style.setProperty('--ctrl-h', (sticky ? c.offsetHeight : 0) + 'px');
+}
+addEventListener('resize', () => { syncCtrlHeight(); if (state.view === 'trends') renderTrends(); if ($('#dlg').open) renderDetailChart(); });
+addEventListener('scroll', () => { $('#toTop').hidden = scrollY < 900; }, { passive: true });
+$('#toTop').onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
+// load the next page of cards automatically when the end of the grid comes into view
+new IntersectionObserver(entries => {
+  if (entries[0].isIntersecting && state.view === 'region' && !$('#moreBtn').hidden) { state.shown += 60; renderList(); }
+}, { rootMargin: '600px' }).observe($('#sentinel'));
+syncCtrlHeight();
+load().then(() => { syncCtrlHeight(); writeHash(); });

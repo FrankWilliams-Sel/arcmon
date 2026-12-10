@@ -154,7 +154,7 @@ def compare(conn):
             it["image"] = r["image"]
         _, labels, keys, _ = _size_summary(r["sizes"], r["region"], na.get(r["pid"], {}))
         it["p"].setdefault(r["region"], {})[r["market"][0]] = [r["regular_price"], r["price_min"], r["url"], labels, keys]
-    return [v for v in items.values() if len(v["p"]) >= 2]
+    return list(items.values())  # single-region items too: the detail dialog needs them; the matrix filters by region count
 
 
 def events(conn, region, days=30, limit=400):

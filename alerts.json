@@ -1,6 +1,9 @@
 {
-  "_说明": "Telegram 提醒规则。sizes 和 min_discount 也可以在 Telegram 里用 /sizes、/discount 改，改了以后以 Telegram 的为准。",
-  "regions": ["ca"],
+  "_说明": "Telegram 提醒规则。regions：哪些区的降价和上新要提醒；promo_regions：哪些区的官网活动要提醒（\"all\" 是全部）；notify.sales：活动提醒的开关。sizes 和 min_discount 也可以在 Telegram 里用 /sizes、/discount 改，改了以后以 Telegram 的为准。",
+  "regions": [
+    "ca"
+  ],
+  "promo_regions": "all",
   "sizes": [],
   "min_discount": 30,
   "min_drop": 10,
@@ -15,5 +18,6 @@
     "anomalies": true
   },
   "watch": [],
-  "max_per_section": 8
+  "max_per_section": 8,
+  "promo_deals": 5
 }

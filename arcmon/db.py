@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS anomalies (
     run_id INTEGER NOT NULL,
     region TEXT,
     market TEXT,
-    kind TEXT NOT NULL,          -- drop | failed | sizes | fx
+    kind TEXT NOT NULL,          -- drop | failed | sizes | fx | promo
     detail TEXT                  -- JSON
 );
 CREATE INDEX IF NOT EXISTS idx_anomalies_run ON anomalies (run_id);
@@ -120,6 +120,20 @@ CREATE TABLE IF NOT EXISTS watch_state (
     market TEXT NOT NULL,
     picks TEXT,                  -- JSON list of "group:value" size picks in stock
     PRIMARY KEY (pid, region, market)
+);
+-- the official sites' own sale messages (announcement bar, sale menu banner), read from each region's home page
+CREATE TABLE IF NOT EXISTS promos (
+    region TEXT NOT NULL,
+    market TEXT NOT NULL,
+    key TEXT NOT NULL,           -- normalised text, to tell messages apart
+    text TEXT NOT NULL,
+    url TEXT,
+    pct INTEGER,                 -- the biggest "N%" in the text, if any
+    first_run INTEGER,           -- run that saw it first (this time round)
+    first_ts TEXT,
+    last_run INTEGER,            -- last run that still saw it
+    active INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (region, market, key)
 );
 -- small settings store for the notifier: Telegram update offset, last alerted run, sizes, minimum discount
 CREATE TABLE IF NOT EXISTS kv (

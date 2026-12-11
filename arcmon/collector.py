@@ -7,6 +7,8 @@ Sources
   `/products.json` feed. Their SKUs start with the same 10-char model id (e.g. X000010583), so the
   products line up with the other regions.
 - Exchange rates: ECB reference rates from frankfurter.dev (fallback: open.er-api.com), refreshed every run.
+- Promotions: each region's home page (Outlet and full price). The sites put their sale messages in the announcement
+  bar and the Sale menu banner ("Gear up to 40% off"); a new one raises a promo_start event, one taken down promo_end.
 
 Requests are sequential with a pause between them.
 """
@@ -79,6 +81,12 @@ ANOMALY_MIN_BASE = 20      # ... when that median is at least 20 items
 ANOMALY_LOOKBACK = 5       # runs in the median
 SIZE_FAIL_SHARE = 0.5      # size refresh that gets fewer than half of its pages => alert
 ONE_SIZE = {"NA", "N/A", "OS", "ONE SIZE", "O/S", ""}
+
+# Promotion messages: the home page parts that carry them, and what makes a message about a sale. Shipping, returns
+# and delivery-date lines share the same bar and are left out. Arc sites are read in English; Japan in Japanese.
+PROMO_RE = re.compile(r"\d\s*[%％]|\bsale\b|\boff\b|discount|\bpromo|\bcode\b|black friday|cyber|boxing day|\bdeals?\b"
+                      r"|セール|割引|クーポン", re.I)
+PROMO_MAX = 200            # characters kept per message
 
 
 def now_iso():
@@ -421,6 +429,110 @@ def refresh_sizes(conn, region, market, changed, ts, force=False, watched=frozen
     return {"done": done, "todo": len(todo), "stopped": stopped}
 
 
+def _promo_texts(blocks):
+    """Portable-text blocks (the sites' CMS format) -> one string per block."""
+    out = []
+    for b in blocks or []:
+        if isinstance(b, dict) and b.get("_type") == "block":
+            t = "".join(c.get("text", "") for c in b.get("children") or [] if isinstance(c, dict))
+            if t.strip():
+                out.append(t)
+    return out
+
+
+def _clean_promo(text):
+    t = re.sub(r"\s+", " ", text).strip(" |·-–—:\u3000")
+    return t[:PROMO_MAX]
+
+
+def parse_promos(html, kind="arc", base_url=""):
+    """Sale messages on a home page -> [{"text", "url", "pct"}], in page order, without repeats."""
+    found = []   # (text, url)
+    if kind == "arc":
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+        if not m:
+            raise ValueError("no page data on the home page")
+        props = json.loads(m.group(1)).get("props", {}).get("pageProps", {})
+        nav = props.get("navigationData") or []
+        for n in nav if isinstance(nav, list) else [nav]:
+            pm = (n or {}).get("promoMessage") or {}
+            for t in _promo_texts(pm.get("content")):
+                found += [(seg, None) for seg in t.split("|")]
+            for item in pm.get("additionalContentItems") or []:
+                url = next((b.get("url") for b in item.get("buttons") or [] if b.get("url")), None)
+                found += [(t, url) for t in _promo_texts(item.get("content"))]
+            for it in ((n or {}).get("navigation") or {}).get("navigationItems") or []:
+                for b in it.get("banner") or []:
+                    if re.search(r"sale|deal|promo", f"{it.get('label', '')} {b.get('promoMessageHeadline', '')}", re.I):
+                        url = next((c.get("url") for c in b.get("ctaLinks") or [] if c.get("url")), None)
+                        found += [(b.get("promoMessageText") or "", url)]
+    else:   # Shopify themes: announcement bar links (AU) or rotating messages (JP)
+        h = re.sub(r"<(style|script)\b.*?</\1>", "", html, flags=re.S | re.I)
+        for m in re.finditer(r'<(a|p)\b([^>]*class="[^"]*announcement-(?:links__item|bar__message)[^"]*"[^>]*)>(.*?)</\1>',
+                             h, re.S | re.I):
+            attrs = m.group(2)
+            u = re.search(r'(?:href|data-link-url)="([^"]+)"', attrs)
+            text = re.sub(r"<[^>]+>", " ", m.group(3))
+            text = re.sub(r"&amp;", "&", text)
+            found += [(seg, u.group(1) if u else None) for seg in re.split(r"[|｜]", text)]
+    out, seen = [], set()
+    for text, url in found:
+        t = _clean_promo(text)
+        key = re.sub(r"[^\w%％]+", "", t.lower())
+        if not t or not PROMO_RE.search(t) or key in seen:
+            continue
+        seen.add(key)
+        if url and url.startswith("/") and base_url:
+            url = base_url.rstrip("/") + url
+        pcts = [int(x) for x in re.findall(r"(\d{1,2})\s*[%％]", t)]
+        out.append({"text": t, "key": key, "url": url, "pct": max(pcts) if pcts else None})
+    sale_url = next((p["url"] for p in out if p["url"]), None)   # the bar's message links to the sale page too
+    for p in out:
+        p["url"] = p["url"] or sale_url
+    return out
+
+
+def promo_page(region, market):
+    """(home page URL, base URL for relative links, parser kind)."""
+    cfg = REGIONS[region]
+    if cfg["kind"] == "arc":
+        base = f"https://{HOSTS[market]}/{cfg['country']}/en"
+        return base + "/", base, "arc"
+    return f"https://{cfg['host']}/", f"https://{cfg['host']}", "shopify"
+
+
+def record_promos(conn, run_id, ts, region, market, promos):
+    """Store this run's sale messages; new ones => promo_start, ones no longer shown => promo_end. The first time a
+    region's page is read its messages are the baseline (already running, start unknown), so no events then."""
+    seen = set(db.kv_get(conn, "promo_seen", []))
+    where = f"{region}/{market}"
+    baseline = where not in seen
+    prev = {r["key"]: r for r in conn.execute("SELECT * FROM promos WHERE region=? AND market=? AND active=1 "
+                                               "ORDER BY first_run, rowid", (region, market))}   # page order
+    events, now = [], set()
+    for p in promos:
+        now.add(p["key"])
+        if p["key"] in prev:
+            conn.execute("UPDATE promos SET last_run=?, text=?, url=COALESCE(?, url), pct=? WHERE region=? AND market=? AND key=?",
+                         (run_id, p["text"], p["url"], p["pct"], region, market, p["key"]))
+            continue
+        conn.execute("INSERT OR REPLACE INTO promos VALUES (?,?,?,?,?,?,?,?,?,1)",
+                     (region, market, p["key"], p["text"], p["url"], p["pct"], run_id, ts, run_id))
+        if not baseline:
+            events.append(("promo_start", p))
+    for key, r in prev.items():
+        if key not in now:
+            conn.execute("UPDATE promos SET active=0 WHERE region=? AND market=? AND key=?", (region, market, key))
+            events.append(("promo_end", {"text": r["text"], "url": r["url"], "pct": r["pct"], "since": r["first_ts"]}))
+    conn.executemany(
+        "INSERT INTO events (run_id, ts, region, market, pid, type, old_price, new_price, detail) VALUES (?,?,?,?,?,?,?,?,?)",
+        [(run_id, ts, region, market, None, t, None, p.get("pct"),
+          json.dumps({k: p.get(k) for k in ("text", "url", "since") if p.get(k)}, ensure_ascii=False)) for t, p in events])
+    if baseline:
+        db.kv_set(conn, "promo_seen", sorted(seen | {where}))
+    return [t for t, _ in events]
+
+
 def recent_median(conn, region, market, n=ANOMALY_LOOKBACK):
     """Median item count of the last n good runs for a region/market (None without history)."""
     totals = [r[0] for r in conn.execute(
@@ -551,7 +663,7 @@ def record_market(conn, run_id, ts, region, market, products, complete, quiet=fr
             "changed": changed}
 
 
-def run_once(regions=None, markets=None, conn=None, sizes=True, force_sizes=False):
+def run_once(regions=None, markets=None, conn=None, sizes=True, force_sizes=False, promos=True):
     conn = conn or db.connect()
     regions = [r for r in (regions or list(REGIONS)) if r in REGIONS]
     ts = now_iso()
@@ -621,6 +733,17 @@ def run_once(regions=None, markets=None, conn=None, sizes=True, force_sizes=Fals
                             anomalies.append((region, m, "sizes", sz))
                     except Exception as e:  # size stock is best-effort; never fail the price run
                         notes.append(f"sizes {region}/{m}: {e}")
+                if promos:
+                    url, base, kind = promo_page(region, m)
+                    try:   # best-effort too: a missing home page only means no promotion news this run
+                        found = parse_promos(fetch_html(url), kind, base)
+                        evs = record_promos(conn, run_id, ts, region, m, found)
+                        conn.commit()
+                        log(f"  {region}/{m} promotions: {[p['text'] for p in found] or 'none'}" + (f" -> {evs}" if evs else ""))
+                    except Exception as e:
+                        notes.append(f"promos {region}/{m}: {e}")
+                        anomalies.append((region, m, "promo", {"error": str(e)[:200]}))
+                    time.sleep(PAUSE)
         status = "ok" if summary else "failed"
     finally:
         conn.execute("UPDATE runs SET finished_at=?, status=?, note=? WHERE id=?",

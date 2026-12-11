@@ -133,7 +133,7 @@ class AnomalyTest(unittest.TestCase):
     def collect(self, conn, n):
         listing = {f"X{i:09d}": item(f"X{i:09d}", 50) for i in range(n)}
         with mock.patch.object(collector, "collect_arc", lambda region, market, cats: (listing, True, {"mens", "womens"})):
-            return collector.run_once(["ca"], ["outlet"], conn=conn, sizes=False)[0]
+            return collector.run_once(["ca"], ["outlet"], conn=conn, sizes=False, promos=False)[0]
 
     def test_a_collapsed_listing_alerts_and_marks_nothing_gone(self):
         with TempDB() as t:
@@ -157,7 +157,7 @@ class AnomalyTest(unittest.TestCase):
             def boom(region, market, cats):
                 raise RuntimeError("HTTP 503")
             with mock.patch.object(collector, "collect_arc", boom), mock.patch("builtins.print"):
-                run, summary = collector.run_once(["ca"], ["outlet"], conn=t.conn, sizes=False)
+                run, summary = collector.run_once(["ca"], ["outlet"], conn=t.conn, sizes=False, promos=False)
             self.assertEqual(summary, {})
             self.assertEqual([r[0] for r in t.conn.execute("SELECT kind FROM anomalies WHERE run_id=?", (run,))], ["failed"])
             self.assertEqual(t.conn.execute("SELECT status FROM runs WHERE id=?", (run,)).fetchone()[0], "failed")

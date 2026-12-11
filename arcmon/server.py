@@ -71,7 +71,11 @@ def overview(conn, region):
                           "ORDER BY id DESC LIMIT 1", (r["region"], r["market"])).fetchone()
         if ev and ev["type"] == "sale_start" and ev["ts"] >= _since(14):
             active_sales.append(dict(ev))
-    return {"latest": latest, "series": series, "week": week, "week_m": week_m, "summary": summary, "active_sales": active_sales}
+    # the official site's own sale messages showing right now (Outlet and full price), in page order
+    promos = _rows(conn, "SELECT market, text, url, pct, first_ts AS since FROM promos WHERE region=? AND active=1 "
+                         "ORDER BY market = 'mainline', first_run, rowid", (region,))
+    return {"latest": latest, "series": series, "week": week, "week_m": week_m, "summary": summary,
+            "active_sales": active_sales, "promos": promos}
 
 
 NA_REGIONS = ("ca", "us")

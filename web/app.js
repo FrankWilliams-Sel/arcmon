@@ -38,6 +38,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const pad = n => String(n).padStart(2, '0');
 const fmtTime = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const fmtDate = x => { const d = new Date(x); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const fmtDay = x => { const d = new Date(x); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const ymd = x => { const d = new Date(x); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const ago = iso => { const m = (Date.now() - new Date(iso)) / 60000; if (m < 60) return t('ago.m', { n: Math.max(1, Math.round(m)) }); if (m < 1440) return t('ago.h', { n: Math.round(m / 60) }); return t('ago.d', { n: Math.round(m / 1440) }); };
 const catName = c => LANG === 'zh' ? (CAT_ZH[c] || c) : c;
@@ -119,10 +120,24 @@ async function load() {
     openDetail(h.p.toUpperCase(), h.m === 'mainline' ? 'mainline' : 'outlet', state.region);
   }
 }
+// one card per official sale: the messages a site showed at once (bar, menu banner…) arrive as separate events
+function mergePromos(evs) {
+  const out = [], by = {};
+  for (const e of [...evs].sort((a, b) => a.id - b.id)) {
+    if (!/^promo_/.test(e.type)) { out.push(e); continue; }
+    let d = {}; try { d = JSON.parse(e.detail) || {}; } catch (_) { /* plain text */ }
+    const k = `${e.run_id}|${e.region}|${e.market}|${e.type}`;
+    if (by[k]) { if (d.text) by[k].texts.push(d.text); continue; }
+    by[k] = { ...e, texts: d.text ? [d.text] : [], url: d.url || null, since: d.since || null };
+    out.push(by[k]);
+  }
+  return out.sort((a, b) => b.id - a.id);
+}
 async function loadRegion() {
   const rg = state.region;
-  const [ov, products, events] = await Promise.all([api('overview', rg), api('products', rg), api('events', state.feedAll ? 'all' : rg)]);
-  const PRI = { sale_start: 0, sale_end: 1, new_wave: 2, markdown: 3, drop: 4, new: 5, back: 6, raise: 7, gone: 8 };
+  let [ov, products, events] = await Promise.all([api('overview', rg), api('products', rg), api('events', state.feedAll ? 'all' : rg)]);
+  const PRI = { promo_start: 0, sale_start: 0, promo_end: 1, sale_end: 1, new_wave: 2, markdown: 3, drop: 4, new: 5, back: 6, raise: 7, gone: 8 };
+  events = mergePromos(events);
   events.sort((a, b) => b.run_id - a.run_id || (PRI[a.type] ?? 9) - (PRI[b.type] ?? 9) || (a.market === 'outlet' ? -1 : 1));
   Object.assign(state, { ov, products, events });
   if (state.autoTab || (state.section === 'outlet' && !products.some(p => p.market === 'outlet'))) {
@@ -244,8 +259,9 @@ function renderRegionView() {
 function eventText(e) {
   let d = null; try { d = JSON.parse(e.detail); } catch (_) { /* legacy plain-text detail */ }
   if (!d || typeof d !== 'object') return esc(e.detail || '');
-  const v = { r: rname(e.region), m: mk(e.market), n: d.n, of: d.of, a: Math.round(e.old_price || 0), b: Math.round(e.new_price || 0) };
-  return esc(t({ sale_start: 'evSaleStart', sale_end: 'evSaleEnd', new_wave: 'evWave' }[e.type] || 'evWave', v));
+  const v = { r: rname(e.region), m: mk(e.market), n: d.n, of: d.of, a: Math.round(e.old_price || 0), b: Math.round(e.new_price || 0),
+    x: (e.texts || [d.text]).filter(Boolean).map(x => `“${x}”`).join(' · ') };
+  return esc(t({ sale_start: 'evSaleStart', sale_end: 'evSaleEnd', new_wave: 'evWave', promo_start: 'evPromoStart', promo_end: 'evPromoEnd' }[e.type] || 'evWave', v));
 }
 function renderBanner() {
   if (!state.ov) return;
@@ -256,10 +272,17 @@ function renderBanner() {
   }).join('')}</div>` : '';
   hb.classList.toggle('show', an.length > 0);
   const ov = state.ov, b = $('#saleBanner');
-  if (ov.active_sales.length) {
-    b.innerHTML = `<span class="bdg">%</span><div>${ov.active_sales.map(s => `<div><b>${t('onSale')}</b>　${eventText(s)}　<span class="count">${t('found', { ago: ago(s.ts) })}</span></div>`).join('')}</div>`;
-    b.classList.add('show');
-  } else b.classList.remove('show');
+  // the site's own sale messages first (one line per channel), then sales inferred from the prices
+  const promos = ov.promos || [], byM = {};
+  promos.forEach(p => (byM[p.market] = byM[p.market] || []).push(p));
+  const lines = Object.entries(byM).map(([m, ps]) => {
+    const since = ps.map(p => p.since).filter(Boolean).sort()[0], url = ps.find(p => p.url)?.url;
+    return `<div><b>${t('promoOn', { m: mk(m) })}</b>　${ps.slice(0, 2).map(p => esc(p.text)).join(' · ')}${ps.length > 2 ? ` <span class="count">+${ps.length - 2}</span>` : ''}`
+      + `${since ? `　<span class="count">${t('promoSince', { d: fmtDay(since) })}</span>` : ''}`
+      + `${url ? `　<a href="${esc(url)}" target="_blank" rel="noopener">${t('goSite')}</a>` : ''}</div>`;
+  }).concat(ov.active_sales.map(s => `<div><b>${t('onSale')}</b>　${eventText(s)}　<span class="count">${t('found', { ago: ago(s.ts) })}</span></div>`));
+  b.innerHTML = lines.length ? `<span class="bdg">%</span><div>${lines.join('')}</div>` : '';
+  b.classList.toggle('show', lines.length > 0);
   const n = $('#baselineNote'), runs = ov.series.filter(s => s.market === 'mainline').length;
   n.innerHTML = t('baseline', { r: rname(state.region) });
   n.classList.toggle('show', runs <= 1 && state.view !== 'compare');
@@ -337,10 +360,11 @@ async function shareItem() {
 
 /* ---------- activity feed ---------- */
 const EVC = { new: ['+', 'var(--series-1)'], back: ['↺', 'var(--series-1)'], drop: ['↓', 'var(--good)'], markdown: ['↓', 'var(--good)'], raise: ['↑', 'var(--critical)'],
-  gone: ['×', 'var(--text-tertiary)'], sale_start: ['%', 'var(--critical)'], sale_end: ['%', 'var(--text-tertiary)'], new_wave: ['+', 'var(--series-1)'] };
+  gone: ['×', 'var(--text-tertiary)'], sale_start: ['%', 'var(--critical)'], sale_end: ['%', 'var(--text-tertiary)'], new_wave: ['+', 'var(--series-1)'],
+  promo_start: ['%', 'var(--critical)'], promo_end: ['%', 'var(--text-tertiary)'] };
 function feedMatch(e, f) {
   return f === 'all' || (f === 'new' && ['new', 'back', 'new_wave'].includes(e.type)) || (f === 'drop' && ['drop', 'markdown'].includes(e.type))
-    || (f === 'sale' && ['sale_start', 'sale_end'].includes(e.type)) || (f === 'gone' && e.type === 'gone');
+    || (f === 'sale' && ['sale_start', 'sale_end', 'promo_start', 'promo_end'].includes(e.type)) || (f === 'gone' && e.type === 'gone');
 }
 function renderFeed() {
   $('#feedChips').innerHTML = segHTML('f', state.feed, [['all', t('all')], ['new', t('fNew')], ['drop', t('fDrop')], ['sale', t('fSale')], ['gone', t('fGone')]]);
@@ -357,6 +381,7 @@ function renderFeed() {
     if (['drop', 'markdown', 'raise'].includes(e.type)) s = `${money(e.old_price, cur)} → <b>${money(e.new_price, cur)}</b>${off}`;
     else if (['new', 'back'].includes(e.type)) s = `<b>${money(e.new_price, cur)}</b>${off}`;
     else if (e.type === 'gone') s = t('evGone', { v: money(e.old_price, cur) });
+    else if (e.type === 'promo_start' && e.url) s = `<a href="${esc(e.url)}" target="_blank" rel="noopener">${t('goSite')}</a>`;
     return `<div class="evc" ${e.pid ? `data-pid="${esc(e.pid)}" data-m="${e.market}" data-r="${e.region}"` : ''}>${head}<div class="evt">
       <div class="t">${e.pid ? esc(e.pname || e.detail) : eventText(e)}</div>
       ${s ? `<div class="s">${s}</div>` : ''}
@@ -606,7 +631,7 @@ async function showTrends() {
   if (state.changesRegion !== state.region || !state.changes) {
     const rg = state.region, ch = await api('changes', rg);
     if (rg !== state.region) return;
-    state.changes = ch; state.changesRegion = rg;
+    state.changes = mergePromos(ch); state.changesRegion = rg;
   }
   renderTrends();
 }
@@ -630,7 +655,7 @@ function renderTrends() {
     range: rangeText, drops: B(drops.length),
     split: ch === 'all' ? t('tSplit', { a: B(cnt(['drop', 'markdown'], 'outlet')), b: B(cnt(['drop', 'markdown'], 'mainline')) }) : '',
     avg: B(pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) + '%' : '–'), max: B(pcts.length ? Math.round(Math.max(...pcts)) + '%' : '–'),
-    new: B(cnt(['new', 'back'])), a: B(cnt(['new'])), b: B(cnt(['back'])), gone: B(cnt(['gone'])), raise: B(cnt(['raise'])), sales: B(cnt(['sale_start'])) });
+    new: B(cnt(['new', 'back'])), a: B(cnt(['new'])), b: B(cnt(['back'])), gone: B(cnt(['gone'])), raise: B(cnt(['raise'])), sales: B(cnt(['sale_start', 'promo_start'])) });
   const S = state.ov.series, mks = R(state.region).markets.filter(m => ch === 'all' || m === ch), opt = { x0: from, x1: to };
   document.querySelectorAll('.lg-outlet').forEach(el => el.hidden = !mks.includes('outlet'));
   document.querySelectorAll('.lg-main').forEach(el => el.hidden = !mks.includes('mainline'));

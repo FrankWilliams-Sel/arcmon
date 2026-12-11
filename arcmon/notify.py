@@ -1,8 +1,10 @@
 """Telegram alerts for the price monitor.
 
-After each collection `python -m arcmon notify` sends one message with what changed that matters to you: followed
-models (price moves, your size back in stock, gone), new Outlet arrivals, full-price items that just went on sale,
-price drops and sales, plus collection health warnings. Bot commands (follow a model, set sizes or a minimum discount)
+After each collection `python -m arcmon notify` sends what changed that matters to you. A sale gets a message of its
+own, sent first: the official sites' sale messages that just appeared or were taken down (in every region by default)
+and price-based sale starts, with the best deals in your regions. The second message covers followed models (price
+moves, your size back in stock, gone), new Outlet arrivals, full-price items that just went on sale and price drops,
+plus collection health warnings. Bot commands (follow a model, set sizes or a minimum discount)
 are read during each collection: the bot has no server of its own, so replies arrive with the next run.
 
 Needs the TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID secrets (README explains how to get them); without them it does
@@ -25,6 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(ROOT, "alerts.json")
 DEFAULTS = {
     "regions": ["ca"],          # regions whose changes are alerted
+    "promo_regions": "all",     # regions whose sales are alerted (a list of region codes, or "all")
     "sizes": [],                # size picks like "top:M", "pant:32", "shoe:9"; empty = any size
     "min_discount": 30,         # new arrivals, markdowns and drops below this discount (%) are left out
     "min_drop": 10,             # price drops smaller than this (%) are left out (followed models: any change)
@@ -33,6 +36,7 @@ DEFAULTS = {
     "notify": {"watched": True, "new_outlet": True, "markdown": True, "drops": True, "sales": True, "anomalies": True},
     "watch": [],                # model ids to follow, on top of those followed from Telegram
     "max_per_section": 8,
+    "promo_deals": 5,           # best deals listed with a sale that starts in one of your regions
 }
 PID_RE = re.compile(r"X\d{9}", re.I)
 MAX_WATCH = 40
@@ -127,6 +131,39 @@ def name_of(conn, pid, region=None):
     row = conn.execute("SELECT name FROM products WHERE pid = ? ORDER BY region = ? DESC, region = 'ca' DESC LIMIT 1",
                        (pid, region or collector.BASE_REGION)).fetchone()
     return row["name"] if row else pid
+
+
+def item_line(row, site, note="", region_too=False):
+    name = html.escape(row["name"] or row["pid"], quote=False)
+    link = dash_link(site, row["region"], row["market"], row["pid"])
+    title = f'<a href="{html.escape(link)}">{name}</a>' if link else name
+    d, cur = pct(row["regular_price"], row["price_min"]), row["currency"]
+    price = f"<b>{money(row['price_min'], cur)}</b>" + (f" <s>{money(row['regular_price'], cur)}</s> −{d}%" if d else "")
+    where = MARKET[row["market"]] + (f"，{rname(row['region'])}" if region_too else "")
+    return f"• {title}（{where}）{price}{note}"
+
+
+def matcher(conn, cfg):
+    """(picks, fits): a product's in-stock size picks (None = not tracked), and whether it passes your rules
+    (category, gender and, if you set sizes, one of your sizes in stock)."""
+    mine = set(cfg.get("sizes") or [])
+    cats, gens = set(cfg.get("categories") or []), set(cfg.get("genders") or [])
+    na = server._na_maps(conn)
+
+    def picks(row):
+        _, _, keys, _ = server._size_summary(row["sizes"], row["region"], na.get(row["pid"], {}))
+        return None if keys is None else {size_pick(k) for k in keys}
+
+    def fits(row):
+        if cats and not cats & set((row["categories"] or "").split(",")):
+            return False
+        if gens and not gens & set((row["genders"] or "").split(",")):
+            return False
+        if mine:
+            p = picks(row)
+            return p is not None and bool(p & mine)
+        return True
+    return picks, fits
 
 
 # ---------------------------------------------------------------- settings
@@ -334,8 +371,8 @@ def build_digest(conn, cfg, run_ids, site, watched):
     regions = [r for r in cfg.get("regions") or [] if r in collector.REGIONS] or [collector.BASE_REGION]
     mine, on = set(cfg.get("sizes") or []), cfg["notify"]
     md, mdrop, maxn = cfg.get("min_discount") or 0, cfg.get("min_drop") or 0, cfg.get("max_per_section") or 8
-    cats, gens = set(cfg.get("categories") or []), set(cfg.get("genders") or [])
-    na, rows, multi = server._na_maps(conn), {}, len(regions) > 1
+    rows, multi = {}, len(regions) > 1
+    picks, fits = matcher(conn, cfg)
 
     def prod(region, market, pid):
         k = (region, market, pid)
@@ -343,33 +380,13 @@ def build_digest(conn, cfg, run_ids, site, watched):
             rows[k] = conn.execute("SELECT * FROM products WHERE region=? AND market=? AND pid=?", k).fetchone()
         return rows[k]
 
-    def picks(row):
-        _, _, keys, _ = server._size_summary(row["sizes"], row["region"], na.get(row["pid"], {}))
-        return None if keys is None else {size_pick(k) for k in keys}
-
-    def fits(row):   # rule-based alerts: category, gender and (if set) your size must match
-        if cats and not cats & set((row["categories"] or "").split(",")):
-            return False
-        if gens and not gens & set((row["genders"] or "").split(",")):
-            return False
-        if mine:
-            p = picks(row)
-            return p is not None and bool(p & mine)
-        return True
-
     def lowest(e):
         m = conn.execute("SELECT MIN(price_min) FROM snapshots WHERE region=? AND market=? AND pid=? AND run_id < ?",
                          (e["region"], e["market"], e["pid"], e["run_id"])).fetchone()[0]
         return m is not None and e["new_price"] is not None and e["new_price"] < m
 
     def line(row, note=""):
-        name = html.escape(row["name"] or row["pid"], quote=False)
-        link = dash_link(site, row["region"], row["market"], row["pid"])
-        title = f'<a href="{html.escape(link)}">{name}</a>' if link else name
-        d, cur = pct(row["regular_price"], row["price_min"]), row["currency"]
-        price = f"<b>{money(row['price_min'], cur)}</b>" + (f" <s>{money(row['regular_price'], cur)}</s> −{d}%" if d else "")
-        where = MARKET[row["market"]] + (f"，{rname(row['region'])}" if multi else "")
-        return f"• {title}（{where}）{price}{note}"
+        return item_line(row, site, note, multi)
 
     def my_sizes(row):
         p = picks(row) or set()
@@ -379,13 +396,9 @@ def build_digest(conn, cfg, run_ids, site, watched):
     ph_runs, ph_reg = ",".join("?" * len(run_ids)), ",".join("?" * len(regions))
     evs = conn.execute(f"SELECT * FROM events WHERE run_id IN ({ph_runs}) AND region IN ({ph_reg}) ORDER BY id",
                        (*run_ids, *regions)).fetchall()
-    sec = {"watched": [], "new": [], "markdown": [], "drops": [], "sales": []}
+    sec = {"watched": [], "new": [], "markdown": [], "drops": []}
     for e in evs:
-        if e["pid"] is None:
-            if e["type"] == "sale_start" and on.get("sales"):
-                d = json.loads(e["detail"] or "{}")
-                sec["sales"].append(f"• {rname(e['region'])} {MARKET[e['market']]}：{d.get('n')}/{d.get('of')} 款同时降价，"
-                                    f"平均折扣 {round(e['old_price'] or 0)}% → {round(e['new_price'] or 0)}%")
+        if e["pid"] is None:   # sales have their own message (build_promo_alert)
             continue
         row = prod(e["region"], e["market"], e["pid"])
         if row is None:
@@ -457,7 +470,6 @@ def build_digest(conn, cfg, run_ids, site, watched):
     for key, title in (("new", "Outlet 新上架"), ("markdown", "官网开始打折"), ("drops", "降价")):
         ordered = [x for _, x in sorted(sec[key], key=lambda t: -t[0])]
         add(title + ("（有你的尺码）" if mine and key != "watched" else ""), ordered[:maxn], len(ordered))
-    add("疑似开始促销", sec["sales"])
     add("采集异常", health)
     if not blocks:
         return None
@@ -469,6 +481,107 @@ def build_digest(conn, cfg, run_ids, site, watched):
             text += "\n\n内容太多，只列出一部分，完整的看看板。"
             break
         text += "\n\n" + b
+    return text + foot
+
+
+# ---------------------------------------------------------------- the sale alert
+def build_promo_alert(conn, cfg, run_ids, site):
+    """A message of its own when a sale is spotted, or None. Official sale messages that appeared or were taken down
+    (regions showing the same messages share a line), sales seen in the prices (many items dropping at once), and for
+    a sale starting in one of your regions its best deals that fit your rules."""
+    if not cfg["notify"].get("sales") or not run_ids:
+        return None
+    pr = cfg.get("promo_regions")
+    regions = list(collector.REGIONS) if pr in (None, "all", ["all"]) else [r for r in pr if r in collector.REGIONS]
+    home = [r for r in cfg.get("regions") or [] if r in collector.REGIONS] or [collector.BASE_REGION]
+    if not regions:
+        return None
+    ph_runs, ph_reg = ",".join("?" * len(run_ids)), ",".join("?" * len(regions))
+    evs = conn.execute(f"SELECT * FROM events WHERE run_id IN ({ph_runs}) AND region IN ({ph_reg}) AND pid IS NULL "
+                       "AND type IN ('promo_start', 'promo_end', 'sale_start') ORDER BY id", (*run_ids, *regions)).fetchall()
+    if not evs:
+        return None
+    picks, fits = matcher(conn, cfg)
+    mine, ndeals = set(cfg.get("sizes") or []), cfg.get("promo_deals", 5) or 0
+
+    def esc(t):
+        return html.escape(t or "", quote=False)
+
+    def where(rs, market):
+        rs = sorted(set(rs), key=list(collector.REGIONS).index)
+        return f"{'、'.join(rname(r) for r in rs)} {'Outlet' if market == 'outlet' else '官网正价区'}"
+
+    def deals(rs, market):
+        r = next((x for x in home if x in rs), None)
+        if r is None or not ndeals:
+            return []
+        rows = conn.execute("SELECT * FROM products WHERE region=? AND market=? AND active=1 AND regular_price > 0 "
+                            "AND price_min < regular_price ORDER BY (1.0 * price_min / regular_price), price_min",
+                            (r, market)).fetchall()
+        out = []
+        for row in rows:
+            if fits(row):
+                hit = sorted((picks(row) or set()) & mine) if mine else []
+                out.append("　" + item_line(row, site, f"　有 {'、'.join(pick_label(x) for x in hit)}" if hit else ""))
+                if len(out) >= ndeals:
+                    break
+        if not out:
+            return []
+        label = f"{rname(r)}折扣最大的" + ("（有你的尺码）" if mine else "")
+        return [f"　{label}："] + out
+
+    # official messages: per region and channel, the texts that appeared / went away
+    msgs = {}   # (type, region, market) -> [detail]
+    sales = []  # price-based sale starts
+    for e in evs:
+        if e["type"] == "sale_start":
+            sales.append(e)
+        else:
+            msgs.setdefault((e["type"], e["region"], e["market"]), []).append(json.loads(e["detail"] or "{}"))
+    groups = {}  # (type, market, texts) -> {"regions": [...], "url": ..., "since": ...}
+    for (typ, region, market), ds in msgs.items():
+        texts = tuple(d.get("text", "") for d in ds)
+        g = groups.setdefault((typ, market, texts), {"regions": [], "url": None, "since": None})
+        g["regions"].append(region)
+        if region in home or not g["url"]:
+            g["url"] = next((d.get("url") for d in ds if d.get("url")), g["url"])
+        g["since"] = g["since"] or next((d.get("since") for d in ds if d.get("since")), None)
+
+    def official(typ):
+        out = []
+        for (t, market, texts), g in groups.items():
+            if t != typ:
+                continue
+            main = f"「{esc(texts[0])}」" + (f"（另有 {len(texts) - 1} 条相关文案：{'；'.join(esc(x) for x in texts[1:3])}）"
+                                              if len(texts) > 1 else "")
+            link = f'　<a href="{html.escape(g["url"])}">去官网看</a>' if g["url"] and typ == "promo_start" else ""
+            since = f"（{g['since'][5:10].replace('-', '/')} 起）" if typ == "promo_end" and g["since"] else ""
+            out.append(f"• {where(g['regions'], market)}：{main}{since}{link}")
+            if typ == "promo_start":
+                out += deals(g["regions"], market)
+        return out
+
+    started, ended = official("promo_start"), official("promo_end")
+    priced = []
+    covered = {(r, m) for (t, m, _), g in groups.items() if t == "promo_start" for r in g["regions"]}
+    for e in sales:
+        d = json.loads(e["detail"] or "{}")
+        priced.append(f"• {where([e['region']], e['market'])}：{d.get('n')}/{d.get('of')} 款同时降价，"
+                      f"平均折扣 {round(e['old_price'] or 0)}% → {round(e['new_price'] or 0)}%")
+        if (e["region"], e["market"]) not in covered:
+            priced += deals([e["region"]], e["market"])
+    blocks = [f"<b>{title}</b>\n" + "\n".join(items) for title, items in
+              (("官网新活动", started), ("价格监测到的促销", priced), ("活动结束", ended)) if items]
+    if not blocks:
+        return None
+    head = "<b>始祖鸟活动提醒</b>"
+    foot = f'\n\n<a href="{html.escape(site)}">打开看板</a>' if site else ""
+    text = head
+    for b in blocks:
+        lines = b.split("\n")
+        while len(text) + len("\n".join(lines)) + len(foot) + 40 > MAX_LEN and len(lines) > 2:
+            lines.pop()   # trim deals from the end rather than drop the block
+        text += "\n\n" + "\n".join(lines)
     return text + foot
 
 
@@ -498,6 +611,10 @@ def run(conn=None, token=None, chat_id=None, site=None, call=None, config_path=C
     run_ids = ([latest] if latest else []) if not last else \
         [r[0] for r in conn.execute("SELECT id FROM runs WHERE id > ? ORDER BY id DESC LIMIT 4", (last,))]
     if run_ids:
+        promo = build_promo_alert(conn, cfg, run_ids, site)
+        if promo:
+            send(call, chat_id, promo)
+            print(f"Telegram: sent the sale alert for run(s) {sorted(run_ids)}")
         text = build_digest(conn, cfg, run_ids, site, watched)
         if text:
             send(call, chat_id, text)

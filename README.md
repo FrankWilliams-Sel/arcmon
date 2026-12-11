@@ -54,6 +54,14 @@ GitHub 自带的定时（cron）在这个仓库上一次都没触发过，所以
 
 ### 外部定时器设置（cron-job.org）
 
+**最快的办法**：在项目目录里运行下面的命令。它会打开一个已经填好的 GitHub 令牌页面（你只需要选仓库），用令牌试启动一次采集，再用你的 cron-job.org API key（注册后在 Settings → API 里创建）自动建好定时任务；以后令牌过期了，重新运行会更新同一个任务。令牌只在终端里输入，不会显示也不会打印。
+
+```bash
+python3 -m arcmon timer-setup
+```
+
+也可以按下面的步骤手动设置。
+
 **1. 生成 GitHub 令牌**（只能运行这个仓库的工作流，别的都做不了）
 
 1. 打开 https://github.com/settings/personal-access-tokens/new （Fine-grained token）。
@@ -97,13 +105,13 @@ GitHub 自带的定时（cron）在这个仓库上一次都没触发过，所以
 ### 设置（大约 5 分钟）
 
 1. 在 Telegram 里找 **@BotFather**，发 `/newbot`，按提示起个名字，记下它给的 **token**。
-2. 在这台 Mac 的项目目录里运行下面的命令，按提示粘贴 token（不会显示），然后在 Telegram 里给你的机器人点「开始」。它会找到你的 chat id，发一条测试消息，并打印出最后一步要运行的两条命令：
+2. 在这台 Mac 的项目目录里运行下面的命令，按提示粘贴 token（不会显示），然后在 Telegram 里给你的机器人点「开始」。它会找到你的 chat id，发一条测试消息，再问你要不要直接把两个值存成 GitHub 仓库密钥（回车就是要；需要已登录 `gh`）：
 
    ```bash
    python3 -m arcmon telegram-setup
    ```
 
-3. 按它打印的命令，把 `TELEGRAM_BOT_TOKEN` 和 `TELEGRAM_CHAT_ID` 存成 GitHub 仓库密钥（`gh secret set …`，会提示你粘贴 token）。也可以在 GitHub 网页的 Settings → Secrets and variables → Actions 里手动添加。
+3. 如果没让它自动存，就按它打印的命令把 `TELEGRAM_BOT_TOKEN` 和 `TELEGRAM_CHAT_ID` 存成 GitHub 仓库密钥（`gh secret set …`，会提示你粘贴 token），或在 GitHub 网页的 Settings → Secrets and variables → Actions 里手动添加。
 
 之后每次云端采集都会自动发提醒。没设密钥时，这一步会直接跳过，不影响采集。
 

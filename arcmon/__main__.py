@@ -1,9 +1,10 @@
 """CLI:  python3 -m arcmon collect [--region us ...]  |  serve [--port 8765] [--every 6]  |  export --out site
-      |  notify (Telegram alerts after a collection)  |  telegram-setup (find your chat id, send a test message)"""
+      |  notify (Telegram alerts after a collection)  |  telegram-setup (find your chat id, send a test message)
+      |  timer-setup (create the cron-job.org timer that starts the cloud collection every 6 hours)"""
 import argparse
 import sys
 
-from . import collector, notify, server
+from . import collector, notify, server, setup_timer
 
 
 def main():
@@ -24,7 +25,8 @@ def main():
     e.add_argument("--out", default="site")
     e.add_argument("--repo", default=None, help="owner/name，用于看板上的「手动采集」链接")
     sub.add_parser("notify", help="发 Telegram 提醒（需要 TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID）")
-    sub.add_parser("telegram-setup", help="设置 Telegram 提醒：检查 token、找到你的 chat id、发一条测试消息")
+    sub.add_parser("telegram-setup", help="设置 Telegram 提醒：检查 token、找到你的 chat id、发一条测试消息、存 GitHub 密钥")
+    sub.add_parser("timer-setup", help="设置 cron-job.org 外部定时器（每 6 小时启动一次云端采集）")
     a = ap.parse_args()
     if a.cmd == "collect":
         _, summary = collector.run_once(a.region, a.market, sizes=not a.no_sizes, force_sizes=a.force_sizes)
@@ -36,6 +38,8 @@ def main():
         sys.exit(notify.run())
     elif a.cmd == "telegram-setup":
         notify.setup()
+    elif a.cmd == "timer-setup":
+        setup_timer.main()
     else:
         server.serve(a.host, a.port, a.every, a.region)
 

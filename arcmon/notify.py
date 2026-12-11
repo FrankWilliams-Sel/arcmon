@@ -658,7 +658,18 @@ def setup():
     call("sendMessage", chat_id=chat, text="设置成功。以后每次采集后，有值得看的变化会发到这里。发 /help 看看能做什么。")
     repo = _repo()
     print(f"\n收到了，测试消息已经发到 Telegram。你的 chat id：{chat}\n")
-    print("最后一步：把这两个值存成 GitHub 的仓库密钥（在终端里运行，按提示粘贴 token）：")
+    ans = input(f"现在把 token 和 chat id 存成 {repo} 的 GitHub 密钥吗？[Y/n] ").strip().lower()
+    if ans in ("", "y", "yes", "是"):
+        ok = True
+        for name, value in (("TELEGRAM_BOT_TOKEN", token), ("TELEGRAM_CHAT_ID", str(chat))):
+            # the value goes in on stdin, so it never shows up in the process list or the terminal
+            r = subprocess.run(["gh", "secret", "set", name, "-R", repo], input=value, text=True, capture_output=True)
+            ok = ok and r.returncode == 0
+            print(f"  {name}：{'已保存' if r.returncode == 0 else '没存上（' + (r.stderr.strip()[:200] or '未知错误') + '）'}")
+        if ok:
+            print("\n设置完成。下一次云端采集后，有值得看的变化就会发到 Telegram。")
+            return
+    print("自己保存的话，在终端里运行（按提示粘贴 token）：")
     print(f"  gh secret set TELEGRAM_BOT_TOKEN -R {repo}")
     print(f"  gh secret set TELEGRAM_CHAT_ID -R {repo} --body {chat}")
 

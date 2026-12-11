@@ -145,6 +145,26 @@ class DigestTest(unittest.TestCase):
         self.assertIn("HTTP 503", text)
 
 
+class SetupInputTest(unittest.TestCase):
+    def test_secret_comes_from_the_clipboard_and_is_cleared(self):
+        runs = []
+
+        def fake_run(cmd, **kw):
+            runs.append(cmd[0])
+            return mock.Mock(stdout="123456:" + "a" * 35 + "\n" if cmd[0] == "pbpaste" else "")
+        with mock.patch.object(notify.shutil, "which", lambda c: "/usr/bin/" + c), \
+                mock.patch.object(notify.subprocess, "run", fake_run), \
+                mock.patch("builtins.input", return_value=""), mock.patch("builtins.print"):
+            self.assertEqual(notify.read_secret("token", r"\d+:\w{30,}"), "123456:" + "a" * 35)
+        self.assertEqual(runs, ["pbpaste", "pbcopy"])
+
+    def test_yes_no_ignores_paste_codes(self):
+        with mock.patch("builtins.input", side_effect=["\x1b[201~", "?", "n"]), mock.patch("builtins.print"):
+            self.assertTrue(notify.ask_yes("? "))          # a stray paste code alone counts as Enter
+        with mock.patch("builtins.input", side_effect=["maybe", "n"]), mock.patch("builtins.print"):
+            self.assertFalse(notify.ask_yes("? "))
+
+
 class RunTest(unittest.TestCase):
     def test_off_without_secrets(self):
         with mock.patch.dict("os.environ", {}, clear=True), mock.patch("builtins.print") as out:

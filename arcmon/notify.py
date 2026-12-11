@@ -15,6 +15,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -637,10 +638,40 @@ def _repo():
         return "<owner>/<repo>"
 
 
+def read_secret(what, pattern=None):
+    """A token from the clipboard: copy it, press Enter. Nothing is typed or pasted into the terminal, so nothing can be
+    echoed or left behind in its scrollback, and the clipboard is cleared afterwards. Without pbpaste (not a Mac) it falls
+    back to a hidden prompt."""
+    for _ in range(5):
+        if shutil.which("pbpaste"):
+            input(f"复制{what}，然后回到这里按回车（直接从剪贴板读取，不要粘贴到这里）：")
+            value = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout.strip()
+        else:
+            value = getpass.getpass(f"粘贴{what}（输入时不会显示）：").strip()
+        if value and (pattern is None or re.fullmatch(pattern, value)):
+            if shutil.which("pbcopy"):
+                subprocess.run(["pbcopy"], input="", text=True)
+            print("  已读取，剪贴板已清空。")
+            return value
+        print("  剪贴板里不是" + what + "，请重新复制后再按回车。")
+    sys.exit("读取失败次数太多，退出。")
+
+
+def ask_yes(question):
+    """Yes/no that ignores stray keys (e.g. paste control codes): asks again until the answer is clear."""
+    while True:
+        ans = re.sub(r"\x1b\[[0-9;~]*[A-Za-z~]?|[^\w]", "", input(question)).lower()
+        if ans in ("", "y", "yes", "是", "好"):
+            return True
+        if ans in ("n", "no", "否", "不"):
+            return False
+        print("  请输入 y 或 n。")
+
+
 def setup():
     """Interactive helper: checks a bot token, finds your chat id when you message the bot, sends a test message."""
     print("Telegram 提醒设置\n")
-    token = getpass.getpass("粘贴 BotFather 给你的 bot token（输入时不会显示）：").strip()
+    token = read_secret(" BotFather 给你的 bot token", r"\d+:[A-Za-z0-9_-]{30,}")
     call = lambda method, **p: tg(token, method, **p)
     try:
         me = call("getMe")
@@ -658,7 +689,17 @@ def setup():
     call("sendMessage", chat_id=chat, text="设置成功。以后每次采集后，有值得看的变化会发到这里。发 /help 看看能做什么。")
     repo = _repo()
     print(f"\n收到了，测试消息已经发到 Telegram。你的 chat id：{chat}\n")
-    print("最后一步：把这两个值存成 GitHub 的仓库密钥（在终端里运行，按提示粘贴 token）：")
+    if ask_yes(f"现在把 token 和 chat id 存成 {repo} 的 GitHub 密钥吗？[Y/n] "):
+        ok = True
+        for name, value in (("TELEGRAM_BOT_TOKEN", token), ("TELEGRAM_CHAT_ID", str(chat))):
+            # the value goes in on stdin, so it never shows up in the process list or the terminal
+            r = subprocess.run(["gh", "secret", "set", name, "-R", repo], input=value, text=True, capture_output=True)
+            ok = ok and r.returncode == 0
+            print(f"  {name}：{'已保存' if r.returncode == 0 else '没存上（' + (r.stderr.strip()[:200] or '未知错误') + '）'}")
+        if ok:
+            print("\n设置完成。下一次云端采集后，有值得看的变化就会发到 Telegram。")
+            return
+    print("自己保存的话，在终端里运行（按提示粘贴 token）：")
     print(f"  gh secret set TELEGRAM_BOT_TOKEN -R {repo}")
     print(f"  gh secret set TELEGRAM_CHAT_ID -R {repo} --body {chat}")
 

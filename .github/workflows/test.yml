@@ -1,0 +1,33 @@
+# Unit tests and a parse check of the dashboard scripts, on every pull request and on main.
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths: ["arcmon/**", "web/**", "tests/**", "alerts.json", ".github/workflows/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Dashboard scripts parse
+        run: |
+          node --check web/i18n.js
+          node --check web/app.js
+
+      - name: alerts.json is valid JSON
+        run: python -c "import json; json.load(open('alerts.json'))"

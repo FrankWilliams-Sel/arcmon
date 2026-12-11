@@ -1,8 +1,9 @@
-"""CLI:  python3 -m arcmon collect [--region us ...]  |  serve [--port 8765] [--every 6]  |  export --out site"""
+"""CLI:  python3 -m arcmon collect [--region us ...]  |  serve [--port 8765] [--every 6]  |  export --out site
+      |  notify (Telegram alerts after a collection)  |  telegram-setup (find your chat id, send a test message)"""
 import argparse
 import sys
 
-from . import collector, server
+from . import collector, notify, server
 
 
 def main():
@@ -22,6 +23,8 @@ def main():
     e = sub.add_parser("export", help="导出静态看板（GitHub Pages 用）")
     e.add_argument("--out", default="site")
     e.add_argument("--repo", default=None, help="owner/name，用于看板上的「手动采集」链接")
+    sub.add_parser("notify", help="发 Telegram 提醒（需要 TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID）")
+    sub.add_parser("telegram-setup", help="设置 Telegram 提醒：检查 token、找到你的 chat id、发一条测试消息")
     a = ap.parse_args()
     if a.cmd == "collect":
         _, summary = collector.run_once(a.region, a.market, sizes=not a.no_sizes, force_sizes=a.force_sizes)
@@ -29,6 +32,10 @@ def main():
             sys.exit("collection failed: no region/market returned data")
     elif a.cmd == "export":
         server.export_static(a.out, a.repo)
+    elif a.cmd == "notify":
+        sys.exit(notify.run())
+    elif a.cmd == "telegram-setup":
+        notify.setup()
     else:
         server.serve(a.host, a.port, a.every, a.region)
 

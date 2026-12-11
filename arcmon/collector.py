@@ -70,6 +70,14 @@ SIZE_MAX_AGE_H = 11        # refresh each item's sizes at least every ~11 h (eve
 SIZE_PAUSE = 0.5
 SIZE_MAX_FAILS = 5         # consecutive failures (e.g. rate limiting) => stop size refresh for this run
 STOCK_CODE = {"InStock": 2, "LowStock": 1}  # anything else = 0 (out of stock)
+WATCH_SIZE_AGE_H = 5       # followed models: sizes refreshed on every 6-hourly run, in every channel (full price too)
+
+# Health checks after each region/market (see the anomalies table): a listing far smaller than usual is more likely
+# a site change or outage than half the catalogue vanishing, so it raises an alert and nothing is marked gone.
+ANOMALY_DROP = 0.6         # fewer items than 60% of the recent median ...
+ANOMALY_MIN_BASE = 20      # ... when that median is at least 20 items
+ANOMALY_LOOKBACK = 5       # runs in the median
+SIZE_FAIL_SHARE = 0.5      # size refresh that gets fewer than half of its pages => alert
 ONE_SIZE = {"NA", "N/A", "OS", "ONE SIZE", "O/S", ""}
 
 
@@ -365,17 +373,22 @@ def parse_sizes(html):
             "v": [[a, b, c] for (a, b), c in v_out.items()], "cp": [cp.get(i) for i in range(len(cols))]}
 
 
-def refresh_sizes(conn, region, market, changed, ts, force=False):
-    """Fetch product pages for items whose size stock is missing, stale or whose price just changed."""
+def refresh_sizes(conn, region, market, changed, ts, force=False, watched=frozenset()):
+    """Fetch product pages for items whose size stock is missing, stale or whose price just changed: Outlet and
+    on-sale full-price items, plus followed models in any channel. Returns {"done", "todo", "stopped"}."""
     if region not in SIZE_POOLS:
-        return 0
+        return {"done": 0, "todo": 0, "stopped": False}
     host, country = HOSTS[market], REGIONS[region]["country"]
     cutoff = (datetime.fromisoformat(ts) - timedelta(hours=SIZE_MAX_AGE_H)).isoformat()
+    cutoff_watch = (datetime.fromisoformat(ts) - timedelta(hours=WATCH_SIZE_AGE_H)).isoformat()
     rows = conn.execute("SELECT pid, slug, sizes_at, price_min, regular_price FROM products "
                         "WHERE region=? AND market=? AND active=1", (region, market)).fetchall()
-    todo = [r for r in rows if (market == "outlet" or (r["price_min"] or 0) < (r["regular_price"] or 0))
-            and (force or r["sizes_at"] is None or r["sizes_at"] < cutoff or r["pid"] in changed)]
+    stale = lambda r, cut: force or r["sizes_at"] is None or r["sizes_at"] < cut or r["pid"] in changed
+    todo = [r for r in rows
+            if (r["pid"] in watched and stale(r, cutoff_watch))
+            or ((market == "outlet" or (r["price_min"] or 0) < (r["regular_price"] or 0)) and stale(r, cutoff))]
     done = fails = 0
+    stopped = False
     for r in todo:
         try:
             info = parse_sizes(fetch_html(f"https://{host}/{country}/en/shop/{r['slug']}"))
@@ -384,6 +397,7 @@ def refresh_sizes(conn, region, market, changed, ts, force=False):
             fails += 1
             if fails >= SIZE_MAX_FAILS:
                 log(f"  sizes {region}/{market}: {fails} failures in a row (last HTTP {e.code}); stopping size refresh")
+                stopped = True
                 break
             time.sleep(SIZE_PAUSE)
             continue
@@ -391,6 +405,7 @@ def refresh_sizes(conn, region, market, changed, ts, force=False):
             fails += 1
             if fails >= SIZE_MAX_FAILS:
                 log(f"  sizes {region}/{market}: {fails} failures in a row; stopping size refresh")
+                stopped = True
                 break
             continue
         js = json.dumps(info, ensure_ascii=False, separators=(",", ":"))
@@ -403,7 +418,15 @@ def refresh_sizes(conn, region, market, changed, ts, force=False):
         time.sleep(SIZE_PAUSE)
     conn.commit()
     log(f"  sizes {region}/{market}: refreshed {done}/{len(todo)} (pool: {', '.join(SIZE_POOLS[region])})")
-    return done
+    return {"done": done, "todo": len(todo), "stopped": stopped}
+
+
+def recent_median(conn, region, market, n=ANOMALY_LOOKBACK):
+    """Median item count of the last n good runs for a region/market (None without history)."""
+    totals = [r[0] for r in conn.execute(
+        "SELECT rs.total FROM run_stats rs JOIN runs r ON r.id = rs.run_id WHERE rs.region=? AND rs.market=? "
+        "AND r.status='ok' ORDER BY rs.run_id DESC LIMIT ?", (region, market, n))]
+    return statistics.median(totals) if totals else None
 
 
 # ---------------------------------------------------------------- FX
@@ -535,8 +558,9 @@ def run_once(regions=None, markets=None, conn=None, sizes=True, force_sizes=Fals
     run_id = conn.execute("INSERT INTO runs (started_at, regions) VALUES (?, ?)", (ts, ",".join(regions))).lastrowid
     conn.commit()
     log(f"run #{run_id} started ({', '.join(regions)})")
-    summary, notes = {}, []
+    summary, notes, anomalies = {}, [], []   # anomalies: (region, market, kind, detail)
     status = "failed"
+    watched = {r[0] for r in conn.execute("SELECT pid FROM watch")}
     try:
         try:
             rates, src = fetch_fx()
@@ -544,6 +568,7 @@ def run_once(regions=None, markets=None, conn=None, sizes=True, force_sizes=Fals
             conn.commit()
         except Exception as e:
             notes.append(f"fx: {e}")
+            anomalies.append((None, None, "fx", {"error": str(e)[:200]}))
         known_cats, known_names = {}, {}
         for r in conn.execute("SELECT pid, categories, name, region FROM products ORDER BY region = 'us'"):
             if r["categories"]:
@@ -563,7 +588,13 @@ def run_once(regions=None, markets=None, conn=None, sizes=True, force_sizes=Fals
                 except Exception as e:
                     notes.append(f"{region}/{m}: {e}")
                     log(f"{region}/{m} failed: {e}")
+                    anomalies.append((region, m, "failed", {"error": str(e)[:200]}))
                     continue
+                med = recent_median(conn, region, m)
+                if med and med >= ANOMALY_MIN_BASE and len(products) < med * ANOMALY_DROP:
+                    log(f"  {region}/{m}: only {len(products)} items (recent median {med:g}); nothing is marked gone this run")
+                    anomalies.append((region, m, "drop", {"n": len(products), "median": med}))
+                    complete = False
                 for pid, p in products.items():
                     if p["categories"]:
                         known_cats.setdefault(pid, set()).update(p["categories"])
@@ -585,13 +616,19 @@ def run_once(regions=None, markets=None, conn=None, sizes=True, force_sizes=Fals
                 log(f"{region}/{m}: {res}")
                 if cfg["kind"] == "arc" and sizes:
                     try:
-                        refresh_sizes(conn, region, m, changed, ts, force_sizes)
+                        sz = refresh_sizes(conn, region, m, changed, ts, force_sizes, watched)
+                        if sz["todo"] >= 10 and (sz["stopped"] or sz["done"] < sz["todo"] * SIZE_FAIL_SHARE):
+                            anomalies.append((region, m, "sizes", sz))
                     except Exception as e:  # size stock is best-effort; never fail the price run
                         notes.append(f"sizes {region}/{m}: {e}")
         status = "ok" if summary else "failed"
     finally:
         conn.execute("UPDATE runs SET finished_at=?, status=?, note=? WHERE id=?",
                      (now_iso(), status, "; ".join(notes) or None, run_id))
+        conn.executemany("INSERT INTO anomalies VALUES (?,?,?,?,?)",
+                         [(run_id, r, m, k, json.dumps(d, ensure_ascii=False)) for r, m, k, d in anomalies])
         conn.commit()
+        for r, m, k, d in anomalies:   # GitHub Actions shows these on the run page
+            print(f"::warning title=Collection anomaly::{r or ''}/{m or ''} {k}: {json.dumps(d, ensure_ascii=False)}")
     log(f"run #{run_id} {status}" + (f" ({'; '.join(notes)})" if notes else ""))
     return run_id, summary

@@ -5,7 +5,7 @@ const state = { meta: null, ov: null, products: [], events: [], cmp: null, chang
   cur: localStorage.cur || 'CAD', sizes: JSON.parse(localStorage.mySizes || '[]'), section: 'outlet', sub: 'all', tch: 'all', autoTab: true,
   gender: '', cat: '', sort: 'disc', feed: 'all', feedAll: false, shown: 60, cshown: 80,
   cgender: '', basis: 'best', idxBasis: 'r', range: localStorage.range || '30d', act: 'drop', logType: 'price', lsort: 'time', lshown: 100, dlg: null,
-  dRange: 'all', minDisc: 0, order: [], orderIdx: -1 };
+  dRange: 'all', minDisc: 0, order: [], orderIdx: -1, watchLocal: new Set(JSON.parse(localStorage.watch || '[]')), dlgPid: null, dlgMarket: null };
 const SERIES = { outlet: 'var(--series-1)', mainline: 'var(--series-2)' };
 const SYM = { USD: 'US$', CAD: 'C$', GBP: '£', EUR: '€', CHF: 'CHF ', AUD: 'A$', JPY: 'JP¥', CNY: '¥' };
 const SUFFIX = { SEK: ' kr', NOK: ' kr', DKK: ' kr', PLN: ' zł' };
@@ -60,6 +60,10 @@ const ICO = {
   theme_auto: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>',
   theme_light: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4 7 7M17 17l1.6 1.6M5.4 18.6 7 17M17 7l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   theme_dark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  star_off: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+  star_on: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.7 1-5.6-4.1-4 5.7-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14.5V4M7.8 8.2 12 4l4.2 4.2M5 13v5.2c0 1 .8 1.8 1.8 1.8h10.4c1 0 1.8-.8 1.8-1.8V13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 4 3.8 10.6l6.4 2.3 2.3 6.5z M20.5 4 10.2 12.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
 };
 
 /* sizes: canonical keys (North American labels) are classified into groups; a pick is "group:value" */
@@ -104,12 +108,16 @@ async function load() {
   const h = readHash(), saved = h.r || localStorage.region2;
   state.region = state.meta.regions.some(r => r.code === saved && r.has_data) ? saved : BASE();
   if (['region', 'trends', 'compare'].includes(h.v)) state.view = h.v;
-  if (h.s) { state.section = h.s === 'full' ? 'full' : 'outlet'; state.autoTab = false; }
+  if (h.s) { state.section = ['full', 'watch'].includes(h.s) ? h.s : 'outlet'; state.autoTab = false; }
   if (['all', 'sale', 'reg'].includes(h.sub)) state.sub = h.sub;
   if (h.rg && (DUR[h.rg] || ['all', 'custom'].includes(h.rg))) state.range = h.rg;
   state.changes = null;
   applyI18n();
   await Promise.all([loadRegion(), loadCompare()]);
+  if (h.p && /^X\d{9}$/i.test(h.p)) {   // a shared link opens straight to that product
+    state.order = []; state.orderIdx = -1;
+    openDetail(h.p.toUpperCase(), h.m === 'mainline' ? 'mainline' : 'outlet', state.region);
+  }
 }
 async function loadRegion() {
   const rg = state.region;
@@ -241,6 +249,12 @@ function eventText(e) {
 }
 function renderBanner() {
   if (!state.ov) return;
+  const hb = $('#healthBanner'), an = state.meta?.anomalies || [];   // the latest collection's health warnings
+  hb.innerHTML = an.length ? `<span class="bdg">!</span><div>${an.map(a => {
+    const d = JSON.parse(a.detail || '{}');
+    return `<div>${esc(t('anom.' + a.kind, { r: a.region ? rname(a.region) : '', m: a.market ? mk(a.market) : '', n: d.n, med: Math.round(d.median || 0), done: d.done, todo: d.todo }))}</div>`;
+  }).join('')}</div>` : '';
+  hb.classList.toggle('show', an.length > 0);
   const ov = state.ov, b = $('#saleBanner');
   if (ov.active_sales.length) {
     b.innerHTML = `<span class="bdg">%</span><div>${ov.active_sales.map(s => `<div><b>${t('onSale')}</b>　${eventText(s)}　<span class="count">${t('found', { ago: ago(s.ts) })}</span></div>`).join('')}</div>`;
@@ -252,6 +266,7 @@ function renderBanner() {
 }
 // one line under the section tabs, like the spec line on a hang tag; the counts link to the log behind them
 function renderKpis() {
+  if (state.section === 'watch') return renderWatchSpec();
   const mkt = secMarket(), s = state.ov.latest[mkt] || {}, w = (state.ov.week_m || {})[mkt] || {}, outlet = state.section === 'outlet';
   const B = v => `<b>${v}</b>`;
   const link = (go, html, tip) => `<button class="sp" data-kpi="${go}" title="${esc([tip, t('kpiGo')].filter(Boolean).join('\n'))}">${html}</button>`;
@@ -270,6 +285,56 @@ function renderKpis() {
   $('#kpis').innerHTML = html;
 }
 
+function renderWatchSpec() {
+  const B = v => `<b>${v}</b>`, rows = sectionRows('watch'), pids = [...new Set(rows.map(p => p.pid))];
+  const count = f => new Set(rows.filter(f).map(p => p.pid)).size;
+  let html = t('specWatch', { n: B(pids.length), sale: B(count(p => p.price_min < p.regular_price)), low: B(count(atLow)) });
+  const bot = state.meta.telegram_bot, todo = pids.filter(p => !serverWatch().has(p));
+  if (bot && !todo.length) html += ' ' + t('specWatchTgAll');
+  else if (bot) {   // a deep link carries up to 5 ids; more than that, copy a /watch command for the bot
+    const sync = todo.length <= 5
+      ? `<a class="sp" href="https://t.me/${esc(bot)}?start=w_${todo.join('_')}" target="_blank" rel="noopener">${t('tgSyncRest')}</a>`
+      : `<button class="sp" data-tgsync="/watch ${todo.join(' ')}">${t('tgSyncRest')}</button>`;
+    html += ' ' + t('specWatchTg', { n: B(pids.length - todo.length), sync });
+  }
+  $('#kpis').innerHTML = html;
+}
+
+/* ---------- followed models: a star in this browser, plus those followed in Telegram (alerts + size tracking) ---------- */
+const serverWatch = () => new Set(state.meta?.watch || []);
+const isWatched = pid => state.watchLocal.has(pid) || serverWatch().has(pid);
+const starBtn = (pid, cls, label) => { const on = isWatched(pid);
+  return `<button class="${cls}${on ? ' on' : ''}" data-star="${esc(pid)}" aria-pressed="${on}" title="${t(on ? 'unwatch' : 'watch')}">${on ? ICO.star_on : ICO.star_off}${label ? `<span>${t(on ? 'watching' : 'watch')}</span>` : ''}</button>`; };
+function onStar(pid) {
+  if (serverWatch().has(pid) && !state.watchLocal.has(pid)) { toast(t('watchServer')); return; }
+  const on = !state.watchLocal.has(pid);
+  if (on) state.watchLocal.add(pid); else state.watchLocal.delete(pid);
+  localStorage.watch = JSON.stringify([...state.watchLocal]);
+  toast(t(on ? 'watchAdded' : 'watchRemoved'));
+  document.querySelectorAll(`[data-star="${pid}"]`).forEach(b => {
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.title = t(on ? 'unwatch' : 'watch');
+    b.querySelector('svg').outerHTML = on ? ICO.star_on : ICO.star_off;
+    const s = b.querySelector('span'); if (s) s.textContent = t(on ? 'watching' : 'watch');
+  });
+  if (state.view === 'region' && state.ov) {
+    if (state.section === 'watch' && !sectionRows('watch').length) state.section = hasOutlet() ? 'outlet' : 'full';
+    renderKpis(); renderFeed(); renderList(); writeHash();
+  }
+}
+let toastTimer;
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+async function shareItem() {
+  const d = state.dlg; if (!d || !state.dlgPid) return;
+  const url = location.href.split('#')[0] + '#' + new URLSearchParams({ v: 'region', r: d.region, s: state.dlgMarket === 'mainline' ? 'full' : 'outlet', p: state.dlgPid, m: state.dlgMarket });
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {   // phones: the system share sheet
+    try { await navigator.share({ title: d.name, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); toast(t('linkCopied')); } catch (_) { prompt(t('copyThis'), url); }
+}
+
 /* ---------- activity feed ---------- */
 const EVC = { new: ['+', 'var(--series-1)'], back: ['↺', 'var(--series-1)'], drop: ['↓', 'var(--good)'], markdown: ['↓', 'var(--good)'], raise: ['↑', 'var(--critical)'],
   gone: ['×', 'var(--text-tertiary)'], sale_start: ['%', 'var(--critical)'], sale_end: ['%', 'var(--text-tertiary)'], new_wave: ['+', 'var(--series-1)'] };
@@ -280,7 +345,7 @@ function feedMatch(e, f) {
 function renderFeed() {
   $('#feedChips').innerHTML = segHTML('f', state.feed, [['all', t('all')], ['new', t('fNew')], ['drop', t('fDrop')], ['sale', t('fSale')], ['gone', t('fGone')]]);
   $('#feedAll').classList.toggle('on', state.feedAll);
-  const list = state.events.filter(e => e.market === secMarket() && feedMatch(e, state.feed));
+  const list = state.events.filter(e => (state.section === 'watch' ? e.pid && isWatched(e.pid) : e.market === secMarket()) && feedMatch(e, state.feed));
   $('#feedCount').textContent = t('feedN', { n: list.length });
   if (!list.length) { $('#feed').innerHTML = `<div class="empty">${!state.events.length ? t('feedEmpty') : t('feedNone')}</div>`; return; }
   $('#feed').innerHTML = list.slice(0, 40).map(e => {
@@ -300,21 +365,23 @@ function renderFeed() {
 }
 
 /* ---------- product browser: Outlet section vs full-price section ---------- */
-const SEC_MARKET = { outlet: 'outlet', full: 'mainline' };
+const SEC_MARKET = { outlet: 'outlet', full: 'mainline', watch: null };
 const secMarket = () => SEC_MARKET[state.section];
 const hasOutlet = () => R(state.region).markets.includes('outlet');
 function sectionRows(sec = state.section, sub = state.sub) {
+  if (sec === 'watch') return state.products.filter(p => p.active && isWatched(p.pid));   // both channels
   return state.products.filter(p => p.active && p.market === SEC_MARKET[sec]
     && (sec !== 'full' || sub === 'all' || (sub === 'sale') === (p.price_min < p.regular_price)));
 }
 function renderSections() {
-  const secs = hasOutlet() ? ['outlet', 'full'] : ['full'];
+  const watchN = new Set(sectionRows('watch').map(p => p.pid)).size;
+  const secs = [...(hasOutlet() ? ['outlet', 'full'] : ['full']), ...(watchN ? ['watch'] : [])];
   if (!secs.includes(state.section)) state.section = secs[0];
   $('#sections').innerHTML = secs.map(sec => {
-    const n = sectionRows(sec, 'all').length, arc = R(state.region).kind === 'arc';
-    const host = sec === 'outlet' ? 'outlet.arcteryx.com' : arc ? 'arcteryx.com' : '';
-    return `<button class="sectab ${state.section === sec ? 'on' : ''}" data-sec="${sec}"${host ? ` title="${host}"` : ''}><span class="sn">${t(sec === 'outlet' ? 'secOutlet' : 'secFull')}</span><span class="sc">${n}</span></button>`;
-  }).join('') + (secs.length === 1 ? `<span class="secnote">${t('kNoOutlet')}</span>` : '');
+    const n = sec === 'watch' ? watchN : sectionRows(sec, 'all').length, arc = R(state.region).kind === 'arc';
+    const host = sec === 'outlet' ? 'outlet.arcteryx.com' : sec === 'full' && arc ? 'arcteryx.com' : '';
+    return `<button class="sectab ${state.section === sec ? 'on' : ''}" data-sec="${sec}"${host ? ` title="${host}"` : ''}><span class="sn">${t({ outlet: 'secOutlet', full: 'secFull', watch: 'secWatch' }[sec])}</span><span class="sc">${n}</span></button>`;
+  }).join('') + (!hasOutlet() ? `<span class="secnote">${t('kNoOutlet')}</span>` : '');
   placeUnderline();
 }
 function placeUnderline() {  // the coloured rule slides to the tab you pick
@@ -322,13 +389,13 @@ function placeUnderline() {  // the coloured rule slides to the tab you pick
   if (!on) { box?.style.setProperty('--uw', '0px'); return; }
   box.style.setProperty('--ux', on.offsetLeft + 'px');
   box.style.setProperty('--uw', on.offsetWidth + 'px');
-  box.style.setProperty('--uc', SERIES[SEC_MARKET[state.section]]);
+  box.style.setProperty('--uc', state.section === 'watch' ? 'var(--text-primary)' : SERIES[SEC_MARKET[state.section]]);   // watching spans both channels: ink
 }
 const matchQuery = (p, q) => !q || [p.name, p.pid, p.collection, p.categories, catsText(p.categories)].some(x => (x || '').toLowerCase().includes(q));
 function renderList() {
   renderSections();
-  const full = state.section === 'full';
-  $('#prodTitle').textContent = t(full ? 'secFull' : 'secOutlet');
+  const full = state.section === 'full', watch = state.section === 'watch';
+  $('#prodTitle').textContent = t(full ? 'secFull' : watch ? 'secWatch' : 'secOutlet');
   $('#subSeg').hidden = !full;
   if (full) $('#subSeg').innerHTML = segHTML('sub', state.sub, [['all', t('subAll')], ['sale', t('subSale')], ['reg', t('subReg')]].map(([k, l]) => [k, l, `<span class="n">${sectionRows('full', k).length}</span>`]));
   $('#genderSeg').innerHTML = segHTML('g', state.gender, genderOpts());
@@ -343,7 +410,7 @@ function renderList() {
     && (!md || pct(p.regular_price, p.price_min) >= md) && (!veil || p.collection === 'veilance') && (!mine || p.in_keys == null || hasMine(p.in_keys));
   const base = sectionRows().filter(keep);
   // a search may also match items in the other section: say so instead of silently showing nothing
-  const other = full ? 'outlet' : 'full', otherN = q && hasOutlet() ? sectionRows(other, 'all').filter(keep).length : 0;
+  const other = full ? 'outlet' : 'full', otherN = q && hasOutlet() && !watch ? sectionRows(other, 'all').filter(keep).length : 0;
   $('#otherHit').hidden = !otherN;
   if (otherN) $('#otherHit').innerHTML = t('otherHit', { sec: t(other === 'outlet' ? 'secOutlet' : 'secFull'), n: otherN }) + `<button data-sec="${other}">${t('goThere')}</button>`;
   const counts = {}; base.forEach(p => (p.categories || '').split(',').filter(Boolean).forEach(c => { counts[c] = (counts[c] || 0) + 1; }));
@@ -389,12 +456,12 @@ function card(p, i = 99) {
   const oth = p.other && p.other.active ? `<i class="dot" style="background:${SERIES[p.other.market]}"></i>${mk(p.other.market)}<b>${money(p.other.price_min, p.currency)}</b>` : '';
   const open = esc(t('openOn', { r: rname(state.region), m: mk(p.market) }));
   return `<div class="prod" tabindex="0" data-pid="${esc(p.pid)}" data-m="${p.market}" data-r="${state.region}"${i < 12 ? ` style="--i:${i}"` : ''}>
-    <div class="img">${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="">` : ''}${d ? `<span class="off">−${d}%</span>` : ''}<div class="badges">${badges(p)}</div></div>
+    <div class="img">${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="">` : ''}${d ? `<span class="off">−${d}%</span>` : ''}<div class="badges">${badges(p)}</div>${starBtn(p.pid, 'star')}</div>
     <div class="body">
       <div class="name">${esc(p.name)}</div>
       <div class="price"><span class="now">${money(p.price_min, p.currency)}${p.price_max > p.price_min ? '+' : ''}</span>${d ? `<span class="was">${money(p.regular_price, p.currency)}</span>` : ''}</div>
       ${showOrig(p.currency) ? `<div class="orig">${fmtIn(p.price_min, p.currency)}</div>` : ''}
-      <div class="cat">${p.collection === 'veilance' ? '<span class="tag veil">Veilance</span>' : ''}${meta.map(x => `<span>${esc(x)}</span>`).join('')}</div>
+      <div class="cat">${state.section === 'watch' ? `<span class="chan"><i class="dot" style="background:${SERIES[p.market]}"></i>${mk(p.market)}</span>` : ''}${p.collection === 'veilance' ? '<span class="tag veil">Veilance</span>' : ''}${meta.map(x => `<span>${esc(x)}</span>`).join('')}</div>
       ${miniSizes(p)}
       <div class="foot"><span class="oth">${oth}</span>${p.url ? `<a class="ext" href="${esc(p.url)}" target="_blank" rel="noopener" title="${open}" aria-label="${open}">${ICO.ext}</a>` : ''}</div>
     </div></div>`;
@@ -733,6 +800,13 @@ function sizeChips(p, region) {
       return `<span class="sz s${v}${isMine(sz.k ? sz.k[si] : l) ? ' mine' : ''}" title="${esc(label)} ${t(v === 2 ? 'dIn' : v === 1 ? 'dLowSt' : 'szOut')}">${esc(label)}</span>`;
     }).join('')}</div></div>`).join('');
 }
+// Telegram: follow this model there (alerts + size tracking), via a deep link the bot reads at the next collection
+function tgLine(pid) {
+  const bot = state.meta.telegram_bot;
+  if (!bot) return '';
+  if (serverWatch().has(pid)) return `<p class="tgline">${ICO.send}<span>${t('tgOn')}</span></p>`;
+  return `<p class="tgline"><a class="btn sm" href="https://t.me/${esc(bot)}?start=w_${esc(pid)}" target="_blank" rel="noopener">${ICO.send}${t('tgFollow')}</a><span>${t('tgNext')}</span></p>`;
+}
 function channelBlock(p, region) {
   const d = pct(p.regular_price, p.price_min);
   const meta = [t('dLow') + ' ' + money(p.lowest, p.currency), showOrig(p.currency) ? fmtIn(p.price_min, p.currency) : '', p.sz && p.sizes_at ? t('dUpdated', { ago: ago(p.sizes_at) }) : ''].filter(Boolean);
@@ -777,19 +851,22 @@ async function openDetail(pid, market, region) {
   }).join('');
   const links = !here.length && item?.p?.[region] ? [['o', 'outlet'], ['m', 'mainline']].filter(([k]) => item.p[region][k]).map(([k, m]) => `<a class="btn" href="${esc(item.p[region][k][2])}" target="_blank" rel="noopener">${t('openOn', { r: rname(region), m: mk(m) })}${ICO.ext}</a>`).join('') : '';
   const c = t('dRegionCols');
-  state.dlg = { hist, region, cur: rCur };
+  state.dlg = { hist, region, cur: rCur, name };
+  state.dlgPid = pid; state.dlgMarket = (p0 || {}).market || market;
   const dlg = $('#dlg');
   const nav = state.order, oi = state.orderIdx, pos = oi >= 0 && nav.length > 1;
   const coll = (p0?.collection || '') === 'veilance', meta = [catsText(p0?.categories || item?.categories), genderText(p0?.genders || item?.genders)].filter(Boolean);
   const big = image ? image.replace('w=240', 'w=640').replace('width=240', 'width=640') : '';
   dlg.innerHTML = `<div class="dhead">${pos ? `<div class="dnav"><button data-nav="-1" ${oi === 0 ? 'disabled' : ''} title="${t('prev')} (←)" aria-label="${t('prev')}">${ICO.prev}</button><span class="pos">${t('ofN', { i: oi + 1, n: nav.length })}</span><button data-nav="1" ${oi === nav.length - 1 ? 'disabled' : ''} title="${t('next')} (→)" aria-label="${t('next')}">${ICO.next}</button></div>` : '<span></span>'}
-      <button class="x" aria-label="${t('close')}" title="${t('close')} (Esc)">${ICO.x}</button></div>
+      <div class="dact">${starBtn(pid, 'dbtn', true)}<button class="dbtn" data-share title="${t('share')}">${ICO.share}<span>${t('share')}</span></button>
+      <button class="x" aria-label="${t('close')}" title="${t('close')} (Esc)">${ICO.x}</button></div></div>
     <div class="dlg" tabindex="-1" autofocus>
       <div class="hero"><div class="himg">${big ? `<img src="${esc(big)}" alt="">` : ''}</div>${links ? `<div class="links">${links}</div>` : ''}</div>
       <div class="dmain">
         <h2 class="dname">${esc(name)}</h2>
         ${p0?.short_desc ? `<p class="ddesc">${esc(p0.short_desc)}</p>` : ''}
         <div class="dmeta">${coll ? '<span class="tag veil">Veilance</span>' : ''}${meta.map(x => `<span>${esc(x)}</span>`).join('')}<span class="pid">${esc(pid)}</span></div>
+        ${tgLine(pid)}
         ${here.length ? `<div class="chgrid">${here.map(p => channelBlock(p, region)).join('')}</div>${here.some(p => p.sz) ? sizeKey() : ''}` : ''}
         <div class="dsec"><div class="panel-h"><h3>${t('dTrend', { r: rname(region), c: rCur })}</h3><span class="spacer"></span>
           <div class="seg" id="dRangeSeg">${[['7d', 'r7d'], ['30d', 'r30d'], ['90d', 'r90d'], ['1y', 'r1y'], ['all', 'rAll']].map(([k, l]) => `<button data-dr="${k}">${t(l)}</button>`).join('')}</div></div>
@@ -801,6 +878,7 @@ async function openDetail(pid, market, region) {
       </div></div>`;
   dlg.querySelector('.x').onclick = () => dlg.close();
   if (!dlg.open) dlg.showModal(); else dlg.querySelector('.dlg').focus();   // stepping re-renders: keep focus inside
+  writeHash();
   dlg.scrollTop = 0;
   renderDetailChart();
 }
@@ -822,6 +900,7 @@ function writeHash(push = false) {
   if (!state.meta) return;
   const h = new URLSearchParams({ v: state.view, r: state.region });
   if (state.view === 'region') { h.set('s', state.section); if (state.section === 'full') h.set('sub', state.sub); }
+  if (state.dlgPid && $('#dlg').open) { h.set('p', state.dlgPid); h.set('m', state.dlgMarket); }   // shareable product link
   if (state.view === 'trends') h.set('rg', state.range);
   const url = '#' + h.toString();
   if (url !== location.hash) history[push ? 'pushState' : 'replaceState'](null, '', url);
@@ -831,6 +910,7 @@ addEventListener('popstate', () => {
   if (h.r && h.r !== state.region && R(h.r).has_data) { state.region = h.r; state.autoTab = !h.s; loadRegion(); }
   if (h.s) state.section = h.s; if (h.sub) state.sub = h.sub;
   if (h.rg) state.range = h.rg;
+  if (!h.p && $('#dlg').open) $('#dlg').close();
   if (h.v && h.v !== state.view) setView(h.v, false); else rerenderAll();
 });
 /* theme: follow the system, light or dark; one button steps through them */
@@ -853,7 +933,7 @@ function goKpi(go) {
     return;
   }
   // log:new / log:drop -> Trends, last 7 days, this section's channel, that change type
-  state.range = '7d'; state.logType = arg; state.lshown = 100; state.tch = secMarket();
+  state.range = '7d'; state.logType = arg; state.lshown = 100; state.tch = secMarket() || 'all';
   setView('trends');
   setTimeout(() => $('#logCard').scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
 }
@@ -882,6 +962,12 @@ document.addEventListener('click', e => {
   }
   if ((el = e.target.closest('[data-kpi]'))) { goKpi(el.dataset.kpi); return; }
   if ((el = e.target.closest('[data-nav]'))) { stepDetail(+el.dataset.nav); return; }
+  if ((el = e.target.closest('[data-star]'))) { onStar(el.dataset.star); return; }
+  if (e.target.closest('[data-share]')) { shareItem(); return; }
+  if ((el = e.target.closest('[data-tgsync]'))) {
+    navigator.clipboard?.writeText(el.dataset.tgsync).catch(() => {}); toast(t('tgCopied'));
+    window.open('https://t.me/' + state.meta.telegram_bot, '_blank', 'noopener'); return;
+  }
   if (e.target.closest('#clearFilters, [data-clear]')) { clearFilters(); return; }
   if ((el = e.target.closest('[data-v]'))) {
     setView(el.dataset.v);
@@ -971,6 +1057,7 @@ new IntersectionObserver(entries => {
   if (entries[0].isIntersecting && state.view === 'region' && !$('#moreBtn').hidden) { state.shown += 60; renderList(); }
 }, { rootMargin: '600px' }).observe($('#sentinel'));
 syncCtrlHeight();
+$('#dlg').addEventListener('close', () => { state.dlgPid = null; writeHash(); });
 load().then(() => { syncCtrlHeight(); writeHash(); });
 // web fonts change the tab widths once they arrive (they load after first paint), so measure again then
 document.fonts?.ready.then(() => placeUnderline());

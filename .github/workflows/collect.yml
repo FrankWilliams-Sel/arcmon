@@ -70,7 +70,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Unit tests   # a broken collector never touches the data
+        run: python -m unittest discover -s tests
+
       - name: Restore database (data branch, or the seed on first run)
+        id: restore
         run: |
           mkdir -p data
           if git fetch --depth=1 origin +refs/heads/data:refs/remotes/origin/data 2>/dev/null; then
@@ -82,9 +86,21 @@ jobs:
           fi
 
       - name: Collect prices
+        id: collect
         run: python -m arcmon collect
 
-      - name: Save database to data branch
+      # Telegram alerts (off until the TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets exist). Also reports a failed
+      # collection; never blocks saving or publishing.
+      - name: Telegram alerts
+        if: always() && (steps.collect.outcome == 'success' || steps.collect.outcome == 'failure')
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: SITE_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/" python -m arcmon notify
+
+      - name: Save database to data branch   # also after a failed collection: keeps its record and the bot's state
+        if: always() && (steps.collect.outcome == 'success' || steps.collect.outcome == 'failure')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

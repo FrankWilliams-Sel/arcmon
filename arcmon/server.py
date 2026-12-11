@@ -30,6 +30,7 @@ def meta(conn):
     fx = {r["currency"]: r["per_usd"] for r in conn.execute("SELECT * FROM fx WHERE run_id=?", (fx_run,))} if fx_run else {}
     fx_src = conn.execute("SELECT source FROM fx WHERE run_id=? LIMIT 1", (fx_run,)).fetchone() if fx_run else None
     have = {r[0] for r in conn.execute("SELECT DISTINCT region FROM products")}
+    latest_any = conn.execute("SELECT MAX(id) FROM runs").fetchone()[0]   # health of the latest run, even a failed one
     regions = [{"code": k, **{x: v[x] for x in ("name", "name_en", "flag", "currency", "vat", "markets", "kind")},
                 "has_data": k in have, "size_pool": next((p for p, m in collector.SIZE_POOLS.items() if k in m), None)}
                for k, v in collector.REGIONS.items()]
@@ -41,6 +42,9 @@ def meta(conn):
         "last_run": dict(last) if last else None,
         "runs": conn.execute("SELECT COUNT(*) FROM runs WHERE status='ok'").fetchone()[0],
         "collector": {k: _state[k] for k in ("running", "last_error", "next_run")},
+        "anomalies": _rows(conn, "SELECT region, market, kind, detail FROM anomalies WHERE run_id = ?", (latest_any,)),
+        "watch": [r[0] for r in conn.execute("SELECT pid FROM watch ORDER BY added_at")],   # followed from Telegram / alerts.json
+        "telegram_bot": db.kv_get(conn, "tg_bot"),   # bot username, for "follow in Telegram" links
     }
 
 

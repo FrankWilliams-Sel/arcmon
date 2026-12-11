@@ -1,0 +1,19 @@
+{
+  "_说明": "Telegram 提醒规则。sizes 和 min_discount 也可以在 Telegram 里用 /sizes、/discount 改，改了以后以 Telegram 的为准。",
+  "regions": ["ca"],
+  "sizes": [],
+  "min_discount": 30,
+  "min_drop": 10,
+  "categories": [],
+  "genders": [],
+  "notify": {
+    "watched": true,
+    "new_outlet": true,
+    "markdown": true,
+    "drops": true,
+    "sales": true,
+    "anomalies": true
+  },
+  "watch": [],
+  "max_per_section": 8
+}

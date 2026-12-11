@@ -34,7 +34,9 @@ class ExportTest(unittest.TestCase):
             page = read(out, "index.html")
             self.assertIn('"repo": "owner/repo"', page)
             self.assertNotIn("window.ARCMON_STATIC = null;", page)
-            self.assertRegex(page, r'src="app\.js\?v=\d{8}T\d{6}"')
+            self.assertRegex(page, r'src="app\.js\?v=[0-9a-f]{10}"')
+            # the version follows the code, not the publish time, so data-only publishes don't look like new builds
+            self.assertIn(f'app.js?v={server.site_version()}"', page)
             meta = json.loads(read(out, "data", "meta.json"))
             self.assertEqual(meta["watch"], ["X000000001"])
             self.assertIn("anomalies", meta)

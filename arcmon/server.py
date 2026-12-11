@@ -1,4 +1,5 @@
 """Dashboard web server: static page + JSON API, with an optional background collection timer."""
+import hashlib
 import json
 import os
 import re
@@ -339,7 +340,7 @@ def export_static(out_dir, repo=None, every_hours=6, minute=17):
         dump(f"h/{pid}.json", rows)
     built = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     flag = {"repo": repo, "workflow": "collect.yml", "built_at": built}
-    version = built[:19].replace(":", "").replace("-", "")
+    version = site_version()
     for name in os.listdir(WEB_DIR):
         src = os.path.join(WEB_DIR, name)
         if not os.path.isfile(src) or name.startswith("."):
@@ -348,13 +349,26 @@ def export_static(out_dir, repo=None, every_hours=6, minute=17):
             text = f.read()
         if name == "index.html":
             text = text.replace("window.ARCMON_STATIC = null;", "window.ARCMON_STATIC = " + json.dumps(flag) + ";", 1)
-            for asset in ("app.css", "i18n.js", "app.js"):  # cache-bust assets on every publish
+            for asset in ("app.css", "i18n.js", "app.js"):  # cache-bust assets whenever the code changes
                 text = text.replace(f'"{asset}"', f'"{asset}?v={version}"')
         with open(os.path.join(out_dir, name), "w", encoding="utf-8") as f:
             f.write(text)
     open(os.path.join(out_dir, ".nojekyll"), "w").close()
     conn.close()
     print(f"exported static site to {out_dir} ({len(hist)} price histories)")
+
+
+def site_version():
+    """Short hash of the page's own files: changes only when the code does, not on every data publish.
+    The open page compares it with the published one to offer a reload."""
+    h = hashlib.sha1()
+    for name in sorted(os.listdir(WEB_DIR)):
+        src = os.path.join(WEB_DIR, name)
+        if os.path.isfile(src) and not name.startswith("."):
+            h.update(name.encode())
+            with open(src, "rb") as f:
+                h.update(f.read())
+    return h.hexdigest()[:10]
 
 
 def serve(host="127.0.0.1", port=8765, every=0, regions=None):

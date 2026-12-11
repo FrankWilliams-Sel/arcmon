@@ -4,6 +4,7 @@ const I18N = {
   zh: {
     title: '始祖鸟价格监控', viewRegion: '商品监控', viewTrends: '趋势', viewCompare: '跨区比价', viewCompareShort: '比价', secWatch: '我关注的', watch: '关注', watching: '已关注', unwatch: '取消关注',
     watchAdded: '已加入「我关注的」', watchRemoved: '已取消关注', watchServer: '这款是在 Telegram 里关注的，发 /unwatch 加商品编号可以取消',
+    dataNew: '有新数据（{t} 采集），已自动更新', newBuild: '网站有新版本', reload: '刷新',
     share: '分享', linkCopied: '链接已复制，发给朋友打开就是这件商品', copyThis: '复制这个链接：',
     specWatch: '你关注了 {n} 款，其中 {sale} 款在打折，{low} 款是监控以来最低价。', specWatchTgAll: '都已开启 Telegram 提醒。',
     specWatchTg: '{n} 款开启了 Telegram 提醒，{sync}。', tgSyncRest: '把其余的也同步到 Telegram',
@@ -76,6 +77,7 @@ const I18N = {
   en: {
     title: "Arc'teryx Price Monitor", viewRegion: 'Products', viewTrends: 'Trends', viewCompare: 'Compare', viewCompareShort: 'Compare', secWatch: 'Watching', watch: 'Watch', watching: 'Watching', unwatch: 'Stop watching',
     watchAdded: 'Added to Watching', watchRemoved: 'Removed from Watching', watchServer: 'Followed in Telegram: send /unwatch with its id to stop',
+    dataNew: 'New data ({t} collection), updated automatically', newBuild: 'A new version of the site is out', reload: 'Reload',
     share: 'Share', linkCopied: 'Link copied: it opens straight to this item', copyThis: 'Copy this link:',
     specWatch: 'You are watching {n} items: {sale} on sale, {low} at their lowest seen price.', specWatchTgAll: 'Telegram alerts are on for all of them.',
     specWatchTg: '{n} have Telegram alerts; {sync}.', tgSyncRest: 'sync the rest to Telegram',

@@ -3,9 +3,8 @@
 GitHub's own schedule is unreliable, so an external timer calls GitHub's "run workflow" API instead. This asks for a
 GitHub token that can only run this repository's workflows (the page opens pre-filled), checks it by starting one run
 (the workflow skips it when the last collection is recent), then creates or updates the timer through the
-cron-job.org API with your cron-job.org API key. Tokens are read without echo and never printed.
+cron-job.org API with your cron-job.org API key. Tokens are read from the clipboard (never typed into the terminal) and never printed.
 """
-import getpass
 import json
 import sys
 import urllib.error
@@ -13,7 +12,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-from .notify import _repo
+from .notify import _repo, read_secret
 
 WORKFLOW = "collect.yml"
 HOURS, MINUTE = [0, 6, 12, 18], 17      # UTC; matches the workflow's own cron (17 */6 * * *)
@@ -79,9 +78,7 @@ def main():
         webbrowser.open(url)
     except Exception:
         pass
-    gh = getpass.getpass("粘贴 github_pat_ 开头的令牌（输入时不会显示）：").strip()
-    if not gh:
-        sys.exit("没有输入令牌。")
+    gh = read_secret(" github_pat_ 开头的令牌", r"github_pat_\w+")
     status, out = http("POST", dispatch_url(repo), gh, BODY,
                        {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "arcmon-timer"})
     if status != 204:
@@ -91,9 +88,7 @@ def main():
     print("第 2 步：cron-job.org 的 API key。")
     print("  1. 注册或登录 https://console.cron-job.org （免费）。")
     print("  2. 左边 Settings → API，点 Create API key（不要勾 IP 限制，或者把本机 IP 加进去）。")
-    key = getpass.getpass("粘贴 API key（输入时不会显示）：").strip()
-    if not key:
-        sys.exit("没有输入 API key。")
+    key = read_secret(" cron-job.org 的 API key", r"\S{16,}")
     status, out = http("GET", f"{CRON_API}/jobs", key)
     if status != 200:
         sys.exit(f"读取 cron-job.org 任务失败（HTTP {status}）：{CRON_ERRORS.get(status, '')}")

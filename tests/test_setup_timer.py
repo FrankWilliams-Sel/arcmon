@@ -44,7 +44,7 @@ class FlowTest(unittest.TestCase):
                 return 200, {"jobId": 7}
             return 200, {"jobDetails": {}}
         with mock.patch.object(st, "http", http), mock.patch.object(st, "_repo", lambda: "me/arcmon"), \
-                mock.patch.object(st.getpass, "getpass", side_effect=["GH", "KEY"]), \
+                mock.patch.object(st, "read_secret", side_effect=["GH", "KEY"]), \
                 mock.patch.object(st.webbrowser, "open"), mock.patch("builtins.print") as out:
             st.main()
         printed = " ".join(str(c.args[0]) for c in out.call_args_list if c.args)

@@ -160,7 +160,7 @@ function applyI18n() {
   renderTheme();
   renderChrome();
 }
-function renderChrome() {
+function renderStatus() {
   const m = state.meta, st = $('#status');
   if (m.last_run) {
     const lr = m.last_run.started_at;
@@ -168,6 +168,10 @@ function renderChrome() {
       + (m.collector.next_run ? `<span class="sep"></span>${t(STATIC ? 'statusNextGH' : 'statusNext', { t: fmtTime(m.collector.next_run) })}` : '');
     st.title = t('statusRuns', { n: m.runs, r: m.regions.filter(r => r.has_data).length });
   } else { st.textContent = t('noData'); st.title = ''; }
+}
+function renderChrome() {
+  const m = state.meta;
+  renderStatus();
   if (STATIC) {
     $('#collectBtn').textContent = t('collectGH'); $('#collectBtn').hidden = !actionsURL(); $('#collectState').textContent = '';
   } else {
@@ -1069,8 +1073,44 @@ $('#collectBtn').onclick = async () => {
   if (STATIC) { window.open(actionsURL(), '_blank', 'noopener'); return; }
   await fetch('/api/collect', { method: 'POST' });
   $('#collectBtn').disabled = true; $('#collectState').textContent = t('collecting');
-  const poll = setInterval(async () => { const m = await api('meta'); if (!m.collector.running) { clearInterval(poll); load(); } }, 5000);
+  const poll = setInterval(async () => { const m = await api('meta'); if (!m.collector.running) { clearInterval(poll); checkUpdates(true); } }, 5000);
 };
+
+/* ---------- auto refresh: an open page picks up each new collection (and a new site build) by itself ---------- */
+const POLL_MS = 5 * 60 * 1000;
+const myBuild = (document.querySelector('script[src*="app.js"]')?.getAttribute('src') || '').split('?v=')[1] || '';
+let lastPoll = Date.now(), polling = false;
+async function checkUpdates(force) {
+  if (polling || !state.meta || (document.hidden && !force) || (!force && Date.now() - lastPoll < 60 * 1000)) return;
+  polling = true; lastPoll = Date.now();
+  try {
+    const m = await apiRaw('meta');
+    if (m?.last_run && m.last_run.id !== state.meta.last_run?.id) await refreshData(m);
+    else if (m?.collector && (force || JSON.stringify(m.collector) !== JSON.stringify(state.meta.collector))) { state.meta.collector = m.collector; renderChrome(); }
+    if (STATIC && myBuild) await checkBuild();
+  } catch (_) { /* offline or mid-publish: try again next time */ }
+  finally { polling = false; }
+}
+// swap in the new data where you are: same view, filters, scroll position and open product
+async function refreshData(m) {
+  const y = scrollY;
+  state.meta = m; state.changes = null;
+  renderChrome();
+  await Promise.all([loadRegion(), loadCompare()]);
+  scrollTo(0, y);
+  toast(t('dataNew', { t: fmtTime(m.last_run.started_at) }));
+}
+async function checkBuild() {
+  if (!$('#updbar').hidden) return;
+  const html = await fetch('./?build=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '');
+  const b = (html.match(/app\.js\?v=([0-9a-zA-Z]+)/) || [])[1];
+  if (b && b !== myBuild) $('#updbar').hidden = false;
+}
+$('#updBtn').onclick = () => location.reload();
+setInterval(() => checkUpdates(), POLL_MS);
+setInterval(() => { if (!document.hidden && state.meta) renderStatus(); }, 60 * 1000);   // keep "N minutes ago" honest
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (state.meta) renderStatus(); checkUpdates(); } });
+addEventListener('online', () => checkUpdates(true));
 function syncCtrlHeight() {  // the product toolbar sticks right below the (sticky) header
   const c = $('.top'), sticky = getComputedStyle(c).position === 'sticky';
   document.documentElement.style.setProperty('--ctrl-h', (sticky ? c.offsetHeight : 0) + 'px');

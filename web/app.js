@@ -276,9 +276,10 @@ function renderBanner() {
   const promos = ov.promos || [], byM = {};
   promos.forEach(p => (byM[p.market] = byM[p.market] || []).push(p));
   const lines = Object.entries(byM).map(([m, ps]) => {
-    const since = ps.map(p => p.since).filter(Boolean).sort()[0], url = ps.find(p => p.url)?.url;
+    // a message already up at the first read has no start date: the sale began before monitoring did
+    const before = ps.some(p => !p.since), since = ps.map(p => p.since).filter(Boolean).sort()[0], url = ps.find(p => p.url)?.url;
     return `<div><b>${t('promoOn', { m: mk(m) })}</b>　${ps.slice(0, 2).map(p => esc(p.text)).join(' · ')}${ps.length > 2 ? ` <span class="count">+${ps.length - 2}</span>` : ''}`
-      + `${since ? `　<span class="count">${t('promoSince', { d: fmtDay(since) })}</span>` : ''}`
+      + `　<span class="count">${before ? t('promoBefore') : t('promoSince', { d: fmtDay(since) })}</span>`
       + `${url ? `　<a href="${esc(url)}" target="_blank" rel="noopener">${t('goSite')}</a>` : ''}</div>`;
   }).concat(ov.active_sales.map(s => `<div><b>${t('onSale')}</b>　${eventText(s)}　<span class="count">${t('found', { ago: ago(s.ts) })}</span></div>`));
   b.innerHTML = lines.length ? `<span class="bdg">%</span><div>${lines.join('')}</div>` : '';

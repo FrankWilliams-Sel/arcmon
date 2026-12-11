@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest import mock
 
-from arcmon import collector, notify
+from arcmon import collector, db, notify
 
 from helpers import TempDB, item, new_run, record
 
@@ -81,6 +81,22 @@ class RecordTest(unittest.TestCase):
             self.assertIn({"text": "Up to 40% off", "url": "https://arcteryx.com/ca/en/c/mens/sale",
                            "since": "2026-12-02T00:00:00+00:00"}, end)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM promos WHERE active=1").fetchone()[0], 0)
+            # the baseline message has no start date, and its end says so by leaving it out
+            self.assertIsNone(c.execute("SELECT first_ts FROM promos WHERE key='freegift'").fetchone()[0])
+            self.assertIn({"text": "Free gift", "url": "https://arcteryx.com/ca/en/c/mens/sale"}, end)
+
+    def test_old_databases_lose_the_baseline_start_date(self):
+        with TempDB() as t:
+            c = t.conn
+            r1, r2 = new_run(c), new_run(c)
+            c.execute("INSERT INTO promos VALUES ('ca','mainline','a','A 40% off',NULL,40,?,'2026-12-11T02:16:00+00:00',?,1)", (r1, r1))
+            c.execute("INSERT INTO promos VALUES ('us','mainline','b','B sale',NULL,NULL,?,'2026-12-12T02:16:00+00:00',?,1)", (r2, r2))
+            c.execute("PRAGMA user_version = 2")
+            c.commit()
+            c2 = db.connect(t.path)
+            got = dict(c2.execute("SELECT key, first_ts FROM promos").fetchall())
+            c2.close()
+        self.assertEqual(got, {"a": None, "b": "2026-12-12T02:16:00+00:00"})   # only the first reading run's
 
     def test_each_region_and_channel_has_its_own_baseline(self):
         with TempDB() as t:
@@ -171,8 +187,19 @@ class AlertTest(unittest.TestCase):
         self.assertIn("活动结束", text)
         self.assertIn("「Gear up to 40% off」", text)
         self.assertIn("12/02 起", text)
+        self.assertNotIn("开始监控前", text)
         self.assertIn("价格监测到的促销", text)
         self.assertIn("欧元区 Outlet：38/120 款同时降价，平均折扣 31% → 40%", text)
+
+    def test_end_of_a_sale_already_running_at_the_first_read(self):
+        with TempDB() as t:
+            c = t.conn
+            r1, r2 = new_run(c), new_run(c)
+            collector.record_promos(c, r1, "2026-12-01T00:00:00+00:00", "ca", "mainline", [promo("Gear up to 40% off", 40)])
+            collector.record_promos(c, r2, "2026-12-09T00:00:00+00:00", "ca", "mainline", [])
+            text = notify.build_promo_alert(c, notify.load_config(c, path=None), [r2], SITE)
+        self.assertIn("「Gear up to 40% off」（开始监控前就有了）", text)
+        self.assertNotIn("12/01", text)
 
     def test_sent_before_the_digest(self):
         from test_notify import FakeBot

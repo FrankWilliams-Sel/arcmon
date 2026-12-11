@@ -503,7 +503,8 @@ def promo_page(region, market):
 
 def record_promos(conn, run_id, ts, region, market, promos):
     """Store this run's sale messages; new ones => promo_start, ones no longer shown => promo_end. The first time a
-    region's page is read its messages are the baseline (already running, start unknown), so no events then."""
+    region's page is read its messages are the baseline: already running, start unknown, so no events and no start
+    date (first_ts stays empty)."""
     seen = set(db.kv_get(conn, "promo_seen", []))
     where = f"{region}/{market}"
     baseline = where not in seen
@@ -517,7 +518,7 @@ def record_promos(conn, run_id, ts, region, market, promos):
                          (run_id, p["text"], p["url"], p["pct"], region, market, p["key"]))
             continue
         conn.execute("INSERT OR REPLACE INTO promos VALUES (?,?,?,?,?,?,?,?,?,1)",
-                     (region, market, p["key"], p["text"], p["url"], p["pct"], run_id, ts, run_id))
+                     (region, market, p["key"], p["text"], p["url"], p["pct"], run_id, None if baseline else ts, run_id))
         if not baseline:
             events.append(("promo_start", p))
     for key, r in prev.items():

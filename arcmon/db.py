@@ -130,7 +130,7 @@ CREATE TABLE IF NOT EXISTS promos (
     url TEXT,
     pct INTEGER,                 -- the biggest "N%" in the text, if any
     first_run INTEGER,           -- run that saw it first (this time round)
-    first_ts TEXT,
+    first_ts TEXT,               -- when it appeared; empty when it was already running at the first read
     last_run INTEGER,            -- last run that still saw it
     active INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (region, market, key)
@@ -206,4 +206,10 @@ def connect(path=None):
     if conn.execute("PRAGMA user_version").fetchone()[0] < 2:
         _compact_snapshots(conn)
         conn.execute("PRAGMA user_version = 2")
+    if conn.execute("PRAGMA user_version").fetchone()[0] < 3:
+        # promotions found by the first run that read the home pages were already running: their start is unknown
+        # (databases from before this rule stored that run's time as the start)
+        conn.execute("UPDATE promos SET first_ts = NULL WHERE first_run = (SELECT MIN(first_run) FROM promos)")
+        conn.execute("PRAGMA user_version = 3")
+        conn.commit()
     return conn

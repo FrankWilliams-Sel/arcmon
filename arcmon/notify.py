@@ -546,6 +546,7 @@ def build_promo_alert(conn, cfg, run_ids, site):
         if region in home or not g["url"]:
             g["url"] = next((d.get("url") for d in ds if d.get("url")), g["url"])
         g["since"] = g["since"] or next((d.get("since") for d in ds if d.get("since")), None)
+        g["before"] = g.get("before") or any(not d.get("since") for d in ds)   # up since before monitoring began
 
     def official(typ):
         out = []
@@ -555,7 +556,8 @@ def build_promo_alert(conn, cfg, run_ids, site):
             main = f"「{esc(texts[0])}」" + (f"（另有 {len(texts) - 1} 条相关文案：{'；'.join(esc(x) for x in texts[1:3])}）"
                                               if len(texts) > 1 else "")
             link = f'　<a href="{html.escape(g["url"])}">去官网看</a>' if g["url"] and typ == "promo_start" else ""
-            since = f"（{g['since'][5:10].replace('-', '/')} 起）" if typ == "promo_end" and g["since"] else ""
+            since = "" if typ != "promo_end" else "（开始监控前就有了）" if g["before"] or not g["since"] \
+                else f"（{g['since'][5:10].replace('-', '/')} 起）"
             out.append(f"• {where(g['regions'], market)}：{main}{since}{link}")
             if typ == "promo_start":
                 out += deals(g["regions"], market)
